@@ -188,8 +188,9 @@ the main cost of this harness, not the wake-ups. Your memory is the handover and
 conversation may be short.
 
 - `.claude/settings.json` caps the automatic compaction window at {{compact_window_k}} tokens (`autoCompactWindow`) for every
-  session of this checkout, agents included, and lets an idle session compact itself (`env`
-  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`). The reload hook brings the role, this skill and the handover back
+  session of this checkout and lets an idle session compact itself (`env`
+  `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`); the agents' own window ({{agent_window_k}} tokens) and the tools removed
+  to keep every request small are described in `AI/Methodology.md` ("Context size"). The reload hook brings the role, this skill and the handover back
   after every compaction. Leave the values unless the user wants others (`/autocompact <tokens>` for a user,
   the setting for the project).
 - **Start fresh after a landed task**, and whenever nothing is running (no agent, no fix round, no deploy in

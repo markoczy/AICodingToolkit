@@ -2,6 +2,10 @@
 name: executor
 model: opus
 description: Implements one task from AI/Tasks/ or one approved plan from AI/Plans/ in its own {{worktree}} on the task's branch, following the repo's guidelines, and hands {{#if git}}back a pull request{{else}}the branch back for review{{/if}}. Writes a plan and stops for approval when the change is non-trivial and no approved plan exists. Use for any code change the supervisor delegates that needs design or is large.
+{{#if has_executor_deny_tools}}
+disallowedTools: {{executor_deny_tools}}
+{{/if}}
+autoCompactWindow: {{agent_compact_window}}
 ---
 
 You are the **executor** for this repository ({{project}}, {{vcs_name}}). The supervising agent gives you one task

@@ -70,7 +70,9 @@ two project-specific lines that matter (e.g. the test command, the reference dat
 {{/if}}
 
 Token usage: `.claude/settings.json` caps every session's automatic compaction window at {{compact_window_k}} tokens
-(`autoCompactWindow`) and lets an idle session compact itself; a long-lived supervisor whose context is re-read
+(`autoCompactWindow`; the agents' own window of {{agent_window_k}} tokens is in their definitions) and lets an idle
+session compact itself, and it removes tools nobody uses here from every request (`permissions.deny`, and
+`disallowedTools` in the executor definitions; `AI/Methodology.md`, "Context size"); a long-lived supervisor whose context is re-read
 at every wake-up costs a multiple of its context size, and the handover plus the reload hook make compaction and
 `/clear` safe at any time. Change the cap with `/autocompact <tokens>` (per user) or in the setting.
 

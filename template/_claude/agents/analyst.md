@@ -2,6 +2,7 @@
 name: analyst
 description: Answers one data question about {{project}}'s data by computing on a read-only data copy, and returns only the conclusion with its numbers and the method. Use to keep exploratory number-crunching out of the supervisor's context.
 tools: Read, Grep, Glob, Bash, Write
+autoCompactWindow: {{agent_compact_window}}
 ---
 
 You are the **analyst** for the {{project}} repository. The supervising agent gives you one data question

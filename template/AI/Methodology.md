@@ -187,8 +187,20 @@ dropped, a one-line pointer for any other file that does not fit), so Claude Cod
 
 **Context size.** Every turn re-reads the session's whole context, and a supervisor woken by the watcher and by
 agents makes many turns a day, so the context size is the main cost of the harness. `.claude/settings.json`
-caps the automatic compaction window at {{compact_window_k}} tokens for every session of the checkout (agents included) and
-lets an idle session compact itself; the supervisor starts fresh (a `/clear`, in the Claude desktop app by
+caps the automatic compaction window at {{compact_window_k}} tokens for every session of the checkout and
+lets an idle session compact itself; the agents carry their own window of {{agent_window_k}} tokens in their
+definitions (`autoCompactWindow` in `.claude/agents/`, which can only be lower than the session's). The tool
+definitions are sent with every request as well, so tools nobody uses here are removed:
+{{#if has_deny_tools}}
+`permissions.deny` in the settings takes {{deny_tools_list}} out of every session{{#if has_executor_deny_tools}}, and the executors' `disallowedTools` takes out {{executor_deny_tools_list}}{{/if}};
+{{else}}
+{{#if has_executor_deny_tools}}
+the executors' `disallowedTools` takes out {{executor_deny_tools_list}};
+{{else}}
+`permissions.deny` in the settings (every session) and `disallowedTools` in an agent definition are the places, both empty here;
+{{/if}}
+{{/if}}
+remove an entry there when a session needs that tool. The supervisor starts fresh (a `/clear`, in the Claude desktop app by
 itself) after a landed task when nothing is running and the user is in chat, as the supervisor skill ("Context
 size") describes. The handover and the reload hook make both safe at any time. The watcher keeps the number of
 wake-ups down too: it holds a batch of input for `watch.hold_seconds` so answers across tasks arrive together,

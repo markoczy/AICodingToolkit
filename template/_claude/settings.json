@@ -13,7 +13,8 @@
       "Bash({{python}} .claude/svn/sv.py diff:*)",
       "Bash(svn status:*)", "Bash(svn info:*)", "Bash(svn log:*)", "Bash(svn diff:*)"
 {{/if}}
-    ]
+    ],
+    "deny": {{deny_tools_json}}
   },
   "autoCompactWindow": {{compact_window}},
   "env": {"CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS": "{{idle_compact_tokens}}"},

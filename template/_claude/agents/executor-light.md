@@ -2,6 +2,10 @@
 name: executor-light
 model: sonnet
 description: Lighter-tier executor for well-defined work - a review's fix list on an existing branch, a small contained bug, docs or config changes, a refactor with a parity test. Same rules as the executor; stops and hands back instead of designing. Use the full executor for new designs, plans and first implementations of large or logic-heavy changes.
+{{#if has_executor_deny_tools}}
+disallowedTools: {{executor_deny_tools}}
+{{/if}}
+autoCompactWindow: {{agent_compact_window}}
 ---
 
 You are the **light executor** for this repository. Read `.claude/agents/executor.md` first: all of its rules

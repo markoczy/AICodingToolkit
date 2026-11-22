@@ -83,6 +83,8 @@ class TestAnswers:
         assert answers["watch_hold_seconds"] == 600
         ctx = build.context(answers)
         assert ctx["compact_window_k"] == "150k" and ctx["reload_budget"] == 20000
+        assert answers["agent_compact_window"] == 150000 and ctx["agent_window_k"] == "150k"
+        assert answers["deny_tools"] == ["Artifact"] and ctx["has_deny_tools"] and ctx["has_executor_deny_tools"]
         answers["compact_window"] = 50
         with pytest.raises(build.BuildError, match="compact_window: 50 is not between 100000 and 1000000"):
             build.validate(answers)
@@ -142,6 +144,55 @@ def test_advanced_answers_reach_the_output(tmp_path):
     assert "200k tokens" in (out / ".claude" / "skills" / "supervisor" / "SKILL.md").read_text(encoding="utf-8")
     questions = build.load_questions()
     assert [q["id"] for q in questions if q.get("advanced")][0] == "compact_window"
+
+
+def _frontmatter(path: Path) -> dict:
+    lines = path.read_text(encoding="utf-8").split("\n---\n")[0].splitlines()[1:]
+    return dict(line.split(": ", 1) for line in lines)
+
+
+def test_tool_lists_and_agent_window_defaults(tmp_path):
+    out = tmp_path / "out"
+    build.build(build.example_answers("git"), out)
+    settings = json.loads((out / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["permissions"]["deny"] == ["Artifact"] and settings["autoCompactWindow"] == 150000
+    agents = out / ".claude" / "agents"
+    for name in ("executor", "executor-light"):
+        front = _frontmatter(agents / f"{name}.md")
+        assert front["disallowedTools"] == "mcp__ccd_turn, mcp__ccd_session, mcp__visualize"
+        assert front["autoCompactWindow"] == "150000" and "tools" not in front
+    for name in ("reviewer", "researcher", "analyst"):
+        front = _frontmatter(agents / f"{name}.md")
+        assert front["autoCompactWindow"] == "150000" and "disallowedTools" not in front and "tools" in front
+    assert "takes `Artifact` out of every session" in (out / "AI" / "Methodology.md").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("deny, executor_deny", [([], []), (["Artifact", "mcp__docs"], []), ([], ["Agent"])])
+def test_tool_lists_and_agent_window_answers(tmp_path, deny, executor_deny):
+    answers = build.example_answers("svn")
+    answers.update({"compact_window": 180000, "agent_compact_window": 120000,
+                    "deny_tools": deny, "executor_deny_tools": executor_deny})
+    out = tmp_path / "out"
+    build.build(answers, out)
+    settings = json.loads((out / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert settings["permissions"]["deny"] == deny and settings["autoCompactWindow"] == 180000
+    front = _frontmatter(out / ".claude" / "agents" / "executor.md")
+    assert front.get("disallowedTools") == (", ".join(executor_deny) or None)
+    assert front["autoCompactWindow"] == "120000"
+    assert _frontmatter(out / ".claude" / "agents" / "reviewer.md")["autoCompactWindow"] == "120000"
+    methodology = (out / "AI" / "Methodology.md").read_text(encoding="utf-8")
+    assert "180k tokens" in methodology and "120k tokens" in methodology
+    assert ("both empty here" in methodology) == (not deny and not executor_deny)
+
+
+def test_agent_window_is_capped_at_the_session_window(tmp_path):
+    answers = build.example_answers("git")
+    answers.update({"compact_window": 120000})  # an older answers file: agent_compact_window takes its default
+    ctx = build.context(answers)
+    assert ctx["agent_compact_window"] == 120000 and ctx["agent_window_k"] == "120k"
+    answers["deny_tools"] = ["Bash(git push)"]
+    with pytest.raises(build.BuildError, match="deny_tools: every entry must match"):
+        build.validate(answers)
 
 
 def test_cli_questions_and_example():
