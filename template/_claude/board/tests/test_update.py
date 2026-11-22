@@ -1007,8 +1007,17 @@ class TestWriteLock:
 
 # ---- the watcher ----
 
+_REAL_SLEEP = time.sleep  # taken at import, before any test replaces time.sleep
+
+
 class FakeTime:
-    """time.sleep for the watch loop: advances a clock, runs scripted actions, stops an endless loop."""
+    """time.sleep for the watch loop: advances a clock, runs scripted actions, stops an endless loop.
+
+    `watch.time` is the `time` module, so the replaced sleep is everyone's: a `subprocess.run(..., timeout=...)`
+    (every git call of a `tb` command an action runs) polls for the child's exit with `time.sleep`. Only a call
+    from the watch module is a step of the loop; any other caller really sleeps, or its polls would count
+    against the limit and stop the loop early on a slow machine.
+    """
 
     def __init__(self, actions=None, limit=200):
         self.now = 0.0
@@ -1020,6 +1029,9 @@ class FakeTime:
         return self.now
 
     def sleep(self, seconds):
+        if sys._getframe(1).f_globals.get("__name__") != watch.__name__:
+            _REAL_SLEEP(seconds)
+            return
         self.calls += 1
         self.now += seconds
         if self.calls in self.actions:
