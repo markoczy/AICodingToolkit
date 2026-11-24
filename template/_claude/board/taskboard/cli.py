@@ -779,7 +779,7 @@ def pid_hint(port: int) -> str:
     return f"its pid: lsof -i :{port}"
 
 
-QUIET_PATHS = ("/api/fingerprint", "/api/update", "/static/")
+QUIET_PATHS = ("/api/fingerprint", "/api/update", "/static/", "/brand/")
 
 
 def quiet_handler_class():

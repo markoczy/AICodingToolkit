@@ -227,7 +227,11 @@ Plans open read-only at `/plan/<file>` (files in `plans_dir` only), rendered as 
 questions (`AI/Plans/....md`) link there; inside a plan, links to other plans and to task files lead to the plan
 and to the task (by id). The header's "Light mode" / "Dark mode" button switches the theme (dark by default); the
 choice is kept per browser in localStorage. The colour tokens live in `static/base.css`, the project's theme
-file.
+file. Optional images in `brand/` next to `board.json` add the project's mark, favicon and background art: the
+board uses a file when it exists under one of the names in `brand/README.md` (`mark.svg`, `favicon.ico`,
+`background.webp`, ...) and keeps its plain look otherwise; nothing is configured, and only those names are
+served (at `/brand/<name>`). Over the art the header turns translucent, while columns, cards and the task and
+plan panels stay opaque, so text never sits on the picture.
 
 The header's "Wake the supervisor now" button (in a coordinator checkout with board commits on: "Wake
 <me>'s session now") ends the watcher's wait at once (Watcher, "Wake now"): it POSTs to `/wake`, which writes
@@ -490,6 +494,7 @@ Who ends when (no process outlives its session for long, and the port is free ag
 .claude/board/
   tb.py               entry point
   board.json          config
+  brand/              optional images of the web board: mark, favicon, background art (README.md there)
   local.json          this checkout's person, board commits opt-in, extra sources, reload list (tb me; not versioned)
   .gitignore          local.json, log/, .pytest_cache/, __pycache__/ (git boards)
   taskboard/

@@ -133,6 +133,19 @@
 
 /* Task detail */
 .detail { max-width: 900px; margin: 0 auto; }
+
+/* Over the background art (body.tb-art): a task or plan page is an opaque panel in the page colour, so its text
+   never sits on the picture; columns and panel take a border tinted with the primary colour */
+.tb-art .detail {
+  background: var(--tb-bg);
+  border: 1px solid color-mix(in srgb, var(--tb-primary) 35%, var(--tb-border));
+  border-radius: var(--tb-radius-lg);
+  padding: var(--tb-space-4);
+}
+@media (min-width: 720px) {
+  .tb-art .detail { padding: var(--tb-space-5) var(--tb-space-6); }
+}
+.tb-art .column { border-color: color-mix(in srgb, var(--tb-primary) 35%, var(--tb-border)); }
 .detail h1 { margin: var(--tb-space-1) 0; }
 table.header { border-collapse: collapse; margin: var(--tb-space-2) 0 var(--tb-space-4); }
 table.header th, table.header td { text-align: left; padding: 2px var(--tb-space-3) 2px 0; vertical-align: top; }

@@ -111,6 +111,7 @@ def test_smoke_build(tmp_path, vcs):
     assert (out / ".claude" / "agents" / "analyst.md").exists() == bool(answers["analyst"])
     for state in ("00-Conception", "08-Dropped"):
         assert (out / "AI" / "Tasks" / state / ".gitkeep").exists()
+    assert [p.name for p in (out / ".claude" / "board" / "brand").iterdir()] == ["README.md"]   # images are the project's
     # Rendered files: valid JSON, no leftover tags, no template-only names.
     for path in out.rglob("*"):
         rel = path.relative_to(out).as_posix()

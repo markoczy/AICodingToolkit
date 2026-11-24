@@ -26,6 +26,9 @@
   --tb-link: {{color_link}};
   --tb-accent: {{color_accent}};
 
+  /* Behind and over the background art (brand/background.*): the page colour and the veil */
+  --tb-art-base: #14151b;
+
   /* Meaning */
   --tb-positive: #4ade80;
   --tb-negative: #f87171;
@@ -64,6 +67,8 @@
   --tb-on-primary: {{color_on_primary_light}};
   --tb-link: {{color_link_light}};
   --tb-accent: {{color_accent_light}};
+
+  --tb-art-base: #f4f4f7;
 
   --tb-positive: #15803d;
   --tb-negative: #dc2626;
@@ -135,6 +140,9 @@ pre code { background: none; padding: 0; }
   border-radius: 3px;
   background: linear-gradient(135deg, var(--tb-primary), var(--tb-accent));
 }
+/* The project's mark (brand/mark.*) replaces the square */
+.tb-brand-has-mark::before { content: none; }
+.tb-brand-mark { display: block; width: 24px; height: 24px; flex: none; }
 .tb-nav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tb-space-3); }
 
 .tb-main {
@@ -145,6 +153,37 @@ pre code { background: none; padding: 0; }
 @media (min-width: 720px) {
   .tb-main { padding: var(--tb-space-5) var(--tb-space-6); }
 }
+
+/* Background art (brand/background.*, body.tb-art): a fixed picture behind the page under a veil of the art
+   base colour, light in the dark theme and strong in the light theme so the art stays a backdrop; the header
+   turns translucent over it. Panels, columns and cards stay opaque (board.css). */
+body.tb-art { background: var(--tb-art-base); }
+body.tb-art::before, body.tb-art::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+body.tb-art::before { background-position: center; background-size: cover; background-repeat: no-repeat; }
+body.tb-art::after {
+  background:
+    radial-gradient(ellipse 60% 60% at 50% 45%, color-mix(in srgb, var(--tb-art-base) 55%, transparent),
+                    transparent 80%),
+    color-mix(in srgb, var(--tb-art-base) 35%, transparent);
+}
+:root[data-theme="light"] body.tb-art::after { background: color-mix(in srgb, var(--tb-art-base) 80%, transparent); }
+.tb-art .tb-header {
+  background: color-mix(in srgb, var(--tb-art-base) 55%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, var(--tb-primary), var(--tb-accent) 45%, var(--tb-border) 90%) 1;
+}
+:root[data-theme="light"] .tb-art .tb-header { background: color-mix(in srgb, var(--tb-art-base) 75%, transparent); }
+/* Text straight on the art (the header's labels and notes) keeps a soft shadow of the base colour */
+.tb-art .tb-header { text-shadow: 0 1px 8px var(--tb-art-base); }
+.tb-art .tb-header :is(input, select, button) { text-shadow: none; }
 
 /* ---- Cards ---- */
 

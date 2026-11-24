@@ -46,6 +46,9 @@ guidelines, testing, documentation rules, build/run/deploy{{#if has_deploy}} (ho
 checked){{/if}}. Every executor{{#if review}} and reviewer{{/if}} reads it completely at the start of every run; keep it under ~20 KB.
 `/init` in Claude Code gives a first draft; shorten it to the rules an agent must not break.
 
+Optional: give the web board the project's look by dropping a mark, a favicon and a background picture into
+`.claude/board/brand/` (the README there lists the file names; nothing to configure).
+
 Review `.claude/agents/*.md` once: the templates speak of tests, docs and data in general terms; add the one or
 two project-specific lines that matter (e.g. the test command, the reference data agents may use read-only).
 

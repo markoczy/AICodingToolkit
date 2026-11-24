@@ -1374,3 +1374,91 @@ class TestTheme:
         with open(base, encoding="utf-8") as f:
             css = f.read()
         assert ':root[data-theme="light"]' in css
+
+
+def brand_folder(tmp_path, *names):
+    """A brand folder in tmp_path holding the named files (and one that is never used)."""
+    content = {".svg": b'<svg xmlns="http://www.w3.org/2000/svg"/>', ".ico": b"\0\0\1\0", ".webp": b"RIFF....WEBP",
+               ".jpg": b"\xff\xd8\xff", ".png": b"\x89PNG"}
+    folder = tmp_path / "brand"
+    folder.mkdir()
+    for name in (*names, "notes.txt", "README.md"):
+        (folder / name).write_bytes(content.get(os.path.splitext(name)[1], b"x"))
+    return folder
+
+
+def brand_client(tmp_path, root, monkeypatch, *names):
+    monkeypatch.setattr("taskboard.web.app.date", FixedDate)
+    folder = brand_folder(tmp_path, *names)
+    return LocalClient(create_app(validate_board_config(config_dict(root)), brand_dir=str(folder)).test_client())
+
+
+class TestBrandFolder:
+    """The optional images in brand/ next to board.json (web/brand.py): used when they exist, never configured."""
+
+    def test_find_brand(self, tmp_path):
+        from taskboard.web.brand import find_brand
+        assert find_brand(str(tmp_path / "missing")) == {
+            "mark": None, "favicons": [], "background": None, "background_fallback": None, "versions": {}}
+        folder = brand_folder(tmp_path, "mark.png", "mark.svg", "background.jpg", "background.webp", "Mark.SVG")
+        brand = find_brand(str(folder))
+        assert (brand["mark"], brand["favicons"]) == ("mark.svg", ["mark.svg"])       # the favicon defaults to the mark
+        assert (brand["background"], brand["background_fallback"]) == ("background.webp", "background.jpg")
+        assert sorted(brand["versions"]) == ["background.jpg", "background.webp", "mark.svg"]
+
+    def test_a_single_background_has_no_fallback_and_a_folder_named_like_an_image_is_ignored(self, tmp_path):
+        from taskboard.web.brand import find_brand
+        folder = brand_folder(tmp_path, "background.png", "favicon.ico", "favicon.png")
+        (folder / "mark.svg").mkdir()
+        brand = find_brand(str(folder))
+        assert (brand["background"], brand["background_fallback"], brand["mark"]) == ("background.png", None, None)
+        assert brand["favicons"] == ["favicon.ico", "favicon.png"]
+
+    def test_pages_carry_mark_favicons_and_art(self, tmp_path, root, monkeypatch):
+        client = brand_client(tmp_path, root, monkeypatch, "mark.svg", "favicon.ico", "background.webp",
+                              "background.jpg")
+        for url in ("/", TASK_URL):
+            html = client.get(url).get_data(as_text=True)
+            assert re.search(r'<link rel="icon" href="/brand/favicon\.ico\?v=\d+" type="image/x-icon">', html), url
+            assert re.search(r'<img class="tb-brand-mark" src="/brand/mark\.svg\?v=\d+"', html), url
+            assert 'class="tb-brand tb-brand-has-mark"' in html and '<body class="tb-art"' in html
+            style = html.split("<style>", 1)[1].split("</style>", 1)[0]
+            assert re.search(r'image-set\(url\("/brand/background\.webp\?v=\d+"\) type\("image/webp"\), '
+                             r'url\("/brand/background\.jpg\?v=\d+"\) type\("image/jpeg"\)\)', style)
+            assert html.index("board.css") < html.index("<style>"), url
+
+    def test_only_a_mark(self, tmp_path, root, monkeypatch):
+        html = brand_client(tmp_path, root, monkeypatch, "mark.png").get("/").get_data(as_text=True)
+        assert re.search(r'<link rel="icon" href="/brand/mark\.png\?v=\d+" type="image/png">', html)
+        assert "tb-brand-mark" in html and "tb-art" not in html and "<style>" not in html
+
+    def test_a_file_dropped_in_shows_on_the_next_page(self, tmp_path, root, monkeypatch):
+        client = brand_client(tmp_path, root, monkeypatch)
+        assert "tb-art" not in client.get("/").get_data(as_text=True)
+        (tmp_path / "brand" / "background.jpg").write_bytes(b"\xff\xd8\xff")
+        html = client.get("/").get_data(as_text=True)
+        assert '<body class="tb-art"' in html and "image-set" not in html
+        assert re.search(r'\.tb-art::before \{ background-image: url\("/brand/background\.jpg\?v=\d+"\); \}', html)
+
+    def test_brand_files_are_served_with_their_type(self, tmp_path, root, monkeypatch):
+        client = brand_client(tmp_path, root, monkeypatch, "mark.svg", "background.jpg")
+        response = client.get("/brand/mark.svg")
+        assert response.status_code == 200 and response.mimetype == "image/svg+xml"
+        assert response.get_data().startswith(b"<svg")
+        assert client.get("/brand/background.jpg").mimetype == "image/jpeg"
+
+    @pytest.mark.parametrize("name", ["notes.txt", "README.md", "mark.png", "..%2Fboard.json", "brand"])
+    def test_only_the_brand_names_that_exist_are_served(self, tmp_path, root, monkeypatch, name):
+        client = brand_client(tmp_path, root, monkeypatch, "mark.svg")
+        assert client.get(f"/brand/{name}").status_code == 404
+
+    def test_brand_files_need_a_loopback_host(self, tmp_path, root, monkeypatch):
+        client = brand_client(tmp_path, root, monkeypatch, "mark.svg")
+        assert client.get("/brand/mark.svg", base_url="http://attacker.example:5070").status_code == 403
+
+    def test_without_brand_files_the_page_stays_plain(self, tmp_path, root, monkeypatch):
+        client = brand_client(tmp_path, root, monkeypatch)
+        html = client.get("/").get_data(as_text=True)
+        assert "<style>" not in html and "tb-art" not in html and 'rel="icon"' not in html
+        assert 'class="tb-brand"' in html and "tb-brand-mark" not in html
+        assert client.get("/brand/mark.svg").status_code == 404

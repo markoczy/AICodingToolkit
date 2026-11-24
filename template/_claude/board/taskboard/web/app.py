@@ -11,7 +11,7 @@ import re
 import secrets
 from datetime import date
 
-from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
+from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory, url_for
 from markupsafe import Markup, escape
 
 from ..commit import write_and_commit
@@ -25,6 +25,7 @@ from ..update import banner
 from ..vcs import backend
 from ..watch import request_wake
 from ..workflow import unused_states
+from .brand import BRAND_DIR, NAMES as BRAND_NAMES, art_css, find_brand, mimetype as brand_mimetype
 from .options import parse_options, question_texts
 from .render import link_paths, render_document, render_markdown
 
@@ -165,13 +166,14 @@ def _edit_block_reason(source: dict, state: str, main_branch: str, vcs: str = "g
     return main_branch_block(source["root_path"], main_branch, vcs)
 
 
-def create_app(config: dict, updater=None, activity: Activity | None = None, commits: bool = False) -> Flask:
+def create_app(config: dict, updater=None, activity: Activity | None = None, commits: bool = False,
+               brand_dir: str = BRAND_DIR) -> Flask:
     """
     The board app for a validated config (see config.validate_board_config). updater: the update.Updater of the
     periodic update (`tb serve`), shown in the header and at /api/update; None when the board doesn't update.
     activity: notes the time of every accepted request (the idle exit of `tb serve --idle-exit`).
     commits: the board commits its own answers and notes (commit.py; coordinator checkouts only); off without
-    the version control on PATH.
+    the version control on PATH. brand_dir: the folder of the optional brand images (brand.py).
     """
     vcs = backend(config)
     commits_text = ""
@@ -188,6 +190,26 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
 
     app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
     app.jinja_env.globals["board_title"] = config["title"]
+
+    @app.get("/brand/<name>")
+    def brand_file(name: str):
+        """One of the brand images (brand.py names them); nothing else is served from the folder."""
+        if name not in BRAND_NAMES:
+            abort(404)
+        return send_from_directory(brand_dir, name, mimetype=brand_mimetype(name), max_age=3600)
+
+    @app.context_processor
+    def brand_context():
+        brand = find_brand(brand_dir)
+
+        def url(name):
+            return url_for("brand_file", name=name, v=brand["versions"][name]) if name else None
+
+        fallback = brand["background_fallback"]
+        return {"brand_mark": url(brand["mark"]), "brand_art": bool(brand["background"]),
+                "brand_favicons": [(url(name), brand_mimetype(name)) for name in brand["favicons"]],
+                "brand_css": art_css(url(brand["background"]), url(fallback),
+                                     brand_mimetype(fallback) if fallback else "")}
     people = list(config.get("people", []))
     default_owner = config.get("default_owner")
     plans_path = os.path.normpath(os.path.join(config["repo_root_path"], config["plans_dir"]))

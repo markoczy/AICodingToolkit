@@ -8,11 +8,15 @@
 <script>try { if (localStorage.getItem("taskBoardTheme") === "light") { document.documentElement.dataset.theme = "light"; } } catch (e) {}</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='board.css') }}">
-</head>
-<body data-mode="{{ mode }}" data-refresh-ms="{{ refresh_ms }}" data-fingerprint="{{ fingerprint }}"
+{% for href, type in brand_favicons %}<link rel="icon" href="{{ href }}" type="{{ type }}">
+{% endfor %}{% if brand_css %}<style>
+{{ brand_css }}
+</style>
+{% endif %}</head>
+<body{% if brand_art %} class="tb-art"{% endif %} data-mode="{{ mode }}" data-refresh-ms="{{ refresh_ms }}" data-fingerprint="{{ fingerprint }}"
       data-fingerprint-url="{{ url_for('api_fingerprint') }}">
 <header class="tb-header">
-  <a class="tb-brand" href="{{ url_for('board') }}">{{ board_title }}</a>
+  <a class="tb-brand{% if brand_mark %} tb-brand-has-mark{% endif %}" href="{{ url_for('board') }}">{% if brand_mark %}<img class="tb-brand-mark" src="{{ brand_mark }}" alt="" width="24" height="24">{% endif %}{{ board_title }}</a>
   {% if people %}<span class="you tb-muted" title="Who the board writes as: this checkout's person (tb me)">You: {{ me or "not set" }}</span>{% endif %}
   {% if updating %}<span id="update-banner" class="update-banner {{ update_level }}" data-update-url="{{ url_for('api_update') }}"
         title="Periodic update of the checkout"{% if not update_text %} hidden{% endif %}>{{ update_text }}</span>{% endif %}
