@@ -2,7 +2,8 @@
 
 This document defines how this project is worked on with AI agents: who does what, how work flows through the
 task board, and the rules that keep it reliable. The project's own facts (what it is, its architecture, coding
-rules, testing, documentation, how to deploy) live in [Context.md](Context.md).
+rules, testing, documentation, how to deploy) live in [Context.md](Context.md); how much is tested is defined in
+[Testing.md](Testing.md), the testing manifesto (level: {{testing}}).
 
 Binding for every session and every agent. Where a skill in `.claude/skills/` covers a step, follow the skill.
 
@@ -15,16 +16,24 @@ This is the **Subversion** edition of the methodology: task branches live under 
 SVN working copies next to the main checkout, a review is a branch at a given revision, and a landed task is one
 commit on `^/trunk`. The tools are `tb` (task board, `.claude/board/`) and `sv` (SVN workflow, `.claude/svn/`).
 {{/if}}
+{{#if not review}}
+
+This project runs **without code review** (the `review` setting of the harness build): there is no reviewer
+agent and 04-CodeReview is not used. The supervisor lands a finished task straight from 03-Implementation and
+asks the user only when something is open; "Review and landing" below has the steps. Quality rests on the
+executor's own evidence, as `AI/Testing.md` defines it.
+{{/if}}
 
 ## The idea in one paragraph
 
 One long-lived **supervisor** session works with the user on the big picture and never loses it in detail work.
 Everything that needs doing is a **task file** in `AI/Tasks/`; the folder a file sits in is its state, and the
 file holds the whole history (questions, answers, decisions, log). Detail work goes to short-lived **agents**
-with a narrow brief: an **executor** implements one task on its own branch and hands it back for review, a
-**reviewer** checks that {{review_noun}}{{#if analyst}} and measures its data impact, an **analyst** computes{{/if}} and a
+with a narrow brief: an **executor** implements one task on its own branch and hands it back{{#if review}} for review, a
+**reviewer** checks that {{review_noun}}{{#if analyst}} and measures its data impact, an **analyst** computes{{/if}} and a{{else}}{{#if analyst}}, an
+**analyst** computes{{/if}} and a{{/if}}
 **researcher** reads so the supervisor doesn't have to. The supervisor records every result in the task file
-{{on_main}}, lands what the reviewer approved{{#if has_deploy}}, and verifies it on {{deploy_where}}{{/if}}. The user steers
+{{on_main}}, lands what {{#if review}}the reviewer approved{{else}}the executor finished{{/if}}{{#if has_deploy}}, and verifies it on {{deploy_where}}{{/if}}. The user steers
 through chat or through the local web board, and is asked only for decisions.
 
 ## Ground rules
@@ -53,17 +62,19 @@ These apply to every session ({{#if multiuser}}supervisor and coordinator{{else}
 | Role | Who | Does | Never |
 |---|---|---|---|
 | **user** | {{user}} (the AI workflow owner) | sets goals and priorities, answers questions, approves plans, task starts and judgment calls | - |
-| **supervisor** | the main Claude session, in {{checkout_phrase}} | keeps the big picture, runs the board, writes or delegates plans, starts and steers agents, records results, lands approved {{#if git}}PRs{{else}}branches{{/if}}{{#if has_deploy}}, deploys and verifies{{/if}} | does large code changes itself; asks the user what a task file already answers; starts a task without the approval |
+| **supervisor** | the main Claude session, in {{checkout_phrase}} | keeps the big picture, runs the board, writes or delegates plans, starts and steers agents, records results, lands {{#if review}}approved{{else}}finished{{/if}} {{#if git}}PRs{{else}}branches{{/if}}{{#if has_deploy}}, deploys and verifies{{/if}} | does large code changes itself; asks the user what a task file already answers; starts a task without the approval |
 {{#if multiuser}}
 {{#if strict}}
-| **coordinator** | the main Claude session of another developer (the **dev**), in {{own_checkout}} | runs the board for the tasks the dev owns: creates, refines, asks and records the dev's decisions, commissions plans (plan-only executor) and research, moves up to 02-Ready, runs its own watcher `tb watch --for <dev>` (which starts its web board) | starts code-writing executors or the reviewer, branches, lands, deploys, moves into 03-07, decides on tasks the dev doesn't own, runs the supervisor's watcher (`tb watch` without `--for`) |
+| **coordinator** | the main Claude session of another developer (the **dev**), in {{own_checkout}} | runs the board for the tasks the dev owns: creates, refines, asks and records the dev's decisions, commissions plans (plan-only executor) and research, moves up to 02-Ready, runs its own watcher `tb watch --for <dev>` (which starts its web board) | starts code-writing executors{{#if review}} or the reviewer{{/if}}, branches, lands, deploys, moves into 03-07, decides on tasks the dev doesn't own, runs the supervisor's watcher (`tb watch` without `--for`) |
 {{else}}
-| **coordinator** | the main Claude session of another developer (the **dev**), in {{own_checkout}} | runs the board for the dev (any task): creates, refines, asks and records decisions, commissions plans (plan-only executor) and research, moves up to 02-Ready, runs its own watcher `tb watch --for <dev>` (which starts its web board) | starts code-writing executors or the reviewer, branches, lands, deploys, moves into 03-07, runs the supervisor's watcher (`tb watch` without `--for`) |
+| **coordinator** | the main Claude session of another developer (the **dev**), in {{own_checkout}} | runs the board for the dev (any task): creates, refines, asks and records decisions, commissions plans (plan-only executor) and research, moves up to 02-Ready, runs its own watcher `tb watch --for <dev>` (which starts its web board) | starts code-writing executors{{#if review}} or the reviewer{{/if}}, branches, lands, deploys, moves into 03-07, runs the supervisor's watcher (`tb watch` without `--for`) |
 {{/if}}
 {{/if}}
 | **executor** | agent (`.claude/agents/executor.md`) | implements one task or approved plan in its own {{worktree}} on its task branch, writes the plan first when non-trivial, hands back {{#if git}}a pull request{{else}}the branch and revision{{/if}} | lands, deploys, edits task files, {{#if git}}pushes to `{{main}}`{{else}}commits to trunk{{/if}}, works outside its task's scope |
-| **executor-light** | agent (`.claude/agents/executor-light.md`), cheaper model | the same, for already-specified work: a review's fix list, a small contained bug, docs/config, a refactor with a parity test | designs; it stops and hands back instead |
+| **executor-light** | agent (`.claude/agents/executor-light.md`), cheaper model | the same, for already-specified work: {{#if review}}a review's fix list{{else}}a fix list{{/if}}, a small contained bug, docs/config, a refactor with a parity test | designs; it stops and hands back instead |
+{{#if review}}
 | **reviewer** | agent (`.claude/agents/reviewer.md`) | reviews one {{review_noun}}: intent, correctness, tests, scope, docs, impact{{#if analyst}} measured before/after{{/if}}; returns a verdict | edits, commits, lands{{#if git}}, comments on the PR{{/if}} |
+{{/if}}
 {{#if analyst}}
 | **analyst** | agent (`.claude/agents/analyst.md`) | answers one data question by computing on a read-only data copy | writes to the repository or to real data |
 {{/if}}
@@ -71,7 +82,7 @@ These apply to every session ({{#if multiuser}}supervisor and coordinator{{else}
 
 {{#if multiuser}}
 Only one supervisor runs at a time: {{user}}'s session. Other developers work with a **coordinator** session
-(`coordinator` skill){{#if strict}} on the tasks they own{{/if}}; implementation, review, landing and deployment stay with
+(`coordinator` skill){{#if strict}} on the tasks they own{{/if}}; implementation, {{#if review}}review, {{/if}}landing and deployment stay with
 the supervisor.
 
 ### Task ownership
@@ -145,9 +156,11 @@ The supervisor is defined by the `supervisor` skill (`.claude/skills/supervisor/
   `run_in_background`; restart it after handling its output). It wakes the supervisor when the user answers or
   writes a note on the web board{{#if multiuser}}, when another dev's commit brings input for the supervisor{{/if}}, and when the
   periodic {{#if git}}pull stops (diverged){{else}}`svn update` of `AI/` hits a conflict{{/if}} or keeps failing; idle costs nothing.
-- **Landing authority:** the supervisor lands a {{#if git}}PR (`gh pr merge`){{else}}branch (`sv land`, one trunk commit per task){{/if}} once the reviewer
+- **Landing authority:** the supervisor lands a {{#if git}}PR (`gh pr merge`){{else}}branch (`sv land`, one trunk commit per task){{/if}} {{#if review}}once the reviewer
   approved it, without asking again, then tells the user in a short summary what landed and its impact. A
-  `needs decision` verdict goes to the user instead.
+  `needs decision` verdict goes to the user instead.{{else}}as soon as the
+  executor hands it back finished, without asking, then tells the user in a short summary what landed, its
+  impact and how to try it. A hand-back that leaves something open goes to the user instead (05-UserReview).{{/if}}
 - **Messages to the user are short and decision-first**: what is needed from them at the top, details below.
 
 ## Context management
@@ -157,7 +170,7 @@ a new session. Three things make that cheap.
 
 **`AI/SupervisorHandover.md`** is the supervisor's working memory on disk. It contains only what is live:
 
-- the task(s) in progress and the exact step each is at (e.g. "T137: {{#if git}}PR #80{{else}}branch r2450{{/if}} in review, reviewer running");
+- the task(s) in progress and the exact step each is at (e.g. "T137: {{#if git}}PR #80{{else}}branch r2450{{/if}} {{#if review}}in review, reviewer running{{else}}handed back, landing{{/if}}");
 - running or awaiting agents: type, task, branch{{#if git}}/PR, worktree{{else}} and revision, working copy{{/if}};
 - open decisions and who they wait on (ids and question numbers, not the text);
 - standing decisions, pitfalls and facts the next supervisor needs that are not in a task file, plan or Context.md.
@@ -219,11 +232,19 @@ commits{{#if git}} and pushes{{/if}} in one call, so handling an answer takes fe
 | `01-Refinement` | solution, scope and acceptance worked out; questions asked and answered; plan written if non-trivial | the user approved the approach and no question is open | supervisor |
 | `02-Ready` | approved and unblocked; waits for the start approval (ground rule 2) | an executor starts it (branch created) | null |
 {{#if git}}
-| `03-Implementation` | being implemented on the named branch | the executor opens a pull request (a `research` task has no branch or PR: it moves to 07 when the result is logged) | executor |
+| `03-Implementation` | being implemented on the named branch | the executor opens a pull request{{#if not review}} and the supervisor lands it{{/if}} (a `research` task has no branch or PR: it moves to 07 when the result is logged) | executor |
+{{#if review}}
 | `04-CodeReview` | the PR `pr` is reviewed{{#if analyst}}, including its data impact{{/if}} | the reviewer approves (or it goes back to 03) | reviewer |
 {{else}}
-| `03-Implementation` | being implemented on the named branch | the executor hands back a branch revision (a `research` task has no branch: it moves to 07 when the result is logged) | executor |
+| `04-CodeReview` | not used: this project runs without code review; a finished task lands from 03 | - | - |
+{{/if}}
+{{else}}
+| `03-Implementation` | being implemented on the named branch | the executor hands back a branch revision{{#if not review}} and the supervisor lands it{{/if}} (a `research` task has no branch: it moves to 07 when the result is logged) | executor |
+{{#if review}}
 | `04-CodeReview` | the branch is reviewed at the named revision{{#if analyst}}, including its data impact{{/if}} | the reviewer approves (or it goes back to 03) | reviewer |
+{{else}}
+| `04-CodeReview` | not used: this project runs without code review; a finished task lands from 03 | - | - |
+{{/if}}
 {{/if}}
 | `05-UserReview` | waiting for the user: a decision or a check of the result (optional) | the user answered | user |
 {{#if deploy_prod}}
@@ -240,14 +261,14 @@ commits{{#if git}} and pushes{{/if}} in one call, so handling an answer takes fe
 
 An open question for the user always makes `waiting_on: user`. **No new input while an agent works on a task:**
 a task in 03-Implementation or 04-CodeReview gets no question for the user and no new information, so the
-implementation and its review see the same state. When a decision for the user comes up there (a `needs decision`
-verdict, a question an executor raises), let the running agent finish and move the task to 05-UserReview together
+implementation{{#if review}} and its review{{/if}} see{{#if not review}}s{{/if}} the same state. When a decision for the user comes up there ({{#if review}}a `needs decision`
+verdict, {{/if}}a question an executor raises), let the running agent finish and move the task to 05-UserReview together
 with the question (`tb move <id> userreview --ask "<question>"`), where the user answers it (also on the web
 board, which takes no answer in 03 and 04). `tb` enforces this: `tb ask --for user` is refused in 03 and 04, a
 task with an open user question can't move into 04, and `tb check` flags a task in 03 or 04 that waits on the
 user. After the answer it goes back to 03 for a fix
 round, to 06 if it already landed, or on as the answer says. A blocked task stays where it is and names the
-blocker in `blocked_by`. A task with nothing to deploy (docs, tooling) moves from 04 (or 05) straight to 07. A
+blocker in `blocked_by`. A task with nothing to deploy (docs, tooling) moves from {{land_from}} (or 05) straight to 07. A
 research task skips 04 and 06 and moves from 03 straight to 07 (see "How tasks move").
 {{#if deploy_test}}
 
@@ -256,7 +277,7 @@ tasks that bundle landed work.
 {{/if}}
 {{#if deploy_none}}
 
-**Nothing is deployed in this project.** Every task moves from 04 (or 05) straight to 07; the acceptance is
+**Nothing is deployed in this project.** Every task moves from {{land_from}} (or 05) straight to 07; the acceptance is
 verified on the landed {{main_ref}}.
 {{/if}}
 
@@ -266,13 +287,20 @@ Allowed moves, forward and back:
 
 ```
 00 -> 01, 08          01 -> 00*, 02, 05, 08        02 -> 01*, 03, 08
+{{#if review}}
 03 -> 01*, 02*, 04, 05, 08                         04 -> 03*, 05, 06, 07, 08
 05 -> 01*, 02*, 03*, 04, 06, 07, 08                06 -> 03*, 07
+{{else}}
+03 -> 01*, 02*, 05, 06, 07, 08                     04 -> (not used: no code review)
+05 -> 01*, 02*, 03*, 06, 07, 08                    06 -> 03*, 07
+{{/if}}
 07 -> (final)         08 -> 00*, 01*               (* backward: needs --reason; 08 always needs --reason)
 ```
 
 (Research tasks differ: 03 -> 07 allowed, 03 -> 04 and 05 -> 04/06 refused; see "Research tasks" below. The
-per-type rules are the `type_rules` key of `.claude/board/board.json`, described in `.claude/board/README.md`.)
+per-type rules are the `type_rules` key of `.claude/board/board.json`, described in `.claude/board/README.md`.{{#if not review}}
+The same key takes 04 out of every other type's path here; a type added to `types` later needs such an entry
+too.{{/if}})
 
 Preconditions the CLI checks:
 
@@ -281,15 +309,20 @@ Preconditions the CLI checks:
   supervisor's judgment, see "Plans". The start approval (ground rule 2) is the supervisor's duty, not checked
   by the CLI.
 - **into 03-Implementation:** a branch (`--branch`; not for a research task).
+{{#if review}}
 {{#if git}}
 - **into 04-CodeReview:** a branch and the pull request number (`--pr`).
 {{else}}
 - **into 04-CodeReview:** a branch and the branch revision handed to review (`--rev`).
 {{/if}}
+{{else}}
+- **landing from 03-Implementation:** give the {{review_noun}} with the move (`{{review_flag}}`); it is what makes
+  the CLI ask for the landing reason and the token counts below.
+{{/if}}
 - **into 05-UserReview:** an open question for the user ("Does the result look right?"), asked before or with
   the move (`--ask "<question>"`). This is also where a decision that came up in 03/04 goes (see above).
-- **into 06-Deploy / 07-Done from review:** a reason saying how it landed ("{{landed_reason}}").
-- **into 07-Done:** no open question; a task with a reviewed {{review_noun}} logs its agent token counts
+- **into 06-Deploy / 07-Done {{#if review}}from review{{else}}from 03 or 05{{/if}}:** a reason saying how it landed ("{{landed_reason}}").
+- **into 07-Done:** no open question; a task with a {{#if review}}reviewed {{/if}}{{review_noun}} logs its agent token counts
   (`--tokens`; a research task always does).
 
 `--force --reason "..."` overrides a failed precondition and logs what was overridden. Use it rarely, and only
@@ -331,7 +364,7 @@ promptly), and stops when local and `origin/{{main}}` have diverged{{else}} (com
 conflict{{/if}}, without resolving anything: the board header and the watcher report it.
 {{/if}}
 Task branches never add, edit or move task files: this keeps task state current in one place and avoids merge
-conflicts between a {{review_noun}} and state moves. Executors and reviewers read the task file for the intent and
+conflicts between a {{review_noun}} and state moves. Executors{{#if review}} and reviewers{{/if}} read the task file for the intent and
 report back in {{#if git}}the PR and {{/if}}their final message; the supervisor records it.
 
 ### The web board and the watcher
@@ -380,13 +413,13 @@ those wake the session and cost tokens while idle. Details: `.claude/board/READM
 - **One branch per task:** `<id lowercase>-<slug>` (e.g. `t115-mixed-resolution-align`), created by the
   executor in its worktree from the current `origin/{{main}}`, pushed, and deleted when the PR is merged.
 - **One worktree per agent:** an executor started with `isolation: "worktree"` gets its own git worktree; two
-  writers never share a branch or a worktree. The reviewer checks the PR out into its own temporary worktree
-  and removes it when done.
-- **Handing in for review:** the executor merges `origin/{{main}}` into its branch (resolves conflicts, runs the
+  writers never share a branch or a worktree.{{#if review}} The reviewer checks the PR out into its own temporary worktree
+  and removes it when done.{{/if}}
+- **Handing {{#if review}}in for review{{else}}back{{/if}}:** the executor merges `origin/{{main}}` into its branch (resolves conflicts, runs the
   full suite), pushes and opens the PR with `gh pr create`. The PR number goes into the task:
-  `tb move <id> codereview --pr <n>`.
-- **Merging:** after the reviewer's `approve`, the supervisor checks that the reviewed head is still the PR's
-  head, then `gh pr merge <n> --merge --delete-branch`, and `git fetch -q origin && git merge --ff-only @{u}` in
+  {{#if review}}`tb move <id> codereview --pr <n>`{{else}}`--pr <n>` on the landing move (or on the move to 05){{/if}}.
+- **Merging:** {{#if review}}after the reviewer's `approve`, the supervisor checks that the reviewed head is still the PR's
+  head, then{{else}}when the executor handed the PR back finished ("Review and landing"), the supervisor runs{{/if}} `gh pr merge <n> --merge --delete-branch`, and `git fetch -q origin && git merge --ff-only @{u}` in
   the main checkout (not `git pull`: no race with the watcher's fetch on FETCH_HEAD).
 - **Cleaning up:** after a merge, remove an agent's worktree without asking when its branch is merged into
   `{{main}}` and the tree is clean (`git worktree remove <path>`); ask the user before `--force` or when the
@@ -404,15 +437,17 @@ The full command reference is `.claude/svn/README.md`. The rules:
   `<checkout>.worktrees\<name>` next to the main checkout (WorktreeCreate hook). The executor's first step is
   `sv switch <branch>`. Two writers never share a branch or a working copy.
 - **Agents commit with `sv commit`** only (a raw `svn commit` in a worktree is blocked by a hook; `sv commit`
-  refuses trunk). Executors commit often on their branch; nothing reaches trunk before review.
-- **Handing in for review:** the executor syncs the branch with trunk (`sv sync`, resolves conflicts, runs the
+  refuses trunk). Executors commit often on their branch; nothing reaches trunk before {{#if review}}review{{else}}`sv land`{{/if}}.
+- **Handing {{#if review}}in for review{{else}}back{{/if}}:** the executor syncs the branch with trunk (`sv sync`, resolves conflicts, runs the
   tests, commits) and reports the branch and its head revision. That pair (`branch`, `rev`) is what a pull
-  request is in git: `tb move <id> codereview --rev <n>`.
+  request is in git: {{#if review}}`tb move <id> codereview --rev <n>`{{else}}`--rev <n>` on the landing move (or on the move to 05){{/if}}.
+{{#if review}}
 - **Review:** the reviewer reads `sv diff <branch>` and runs the code in its own working copy
   (`sv wt add review-<id> --branch <branch>`), which it removes when done.
+{{/if}}
 - **Landing:** `sv land <branch> -m "<ID>: <title>"` in the main checkout merges the branch, commits it to trunk
   as **one commit per task**, and deletes the branch. On conflicts it reverts and stops: the executor syncs and
-  resolves, the reviewer checks again. `sv sync` and `sv land` leave `AI/Tasks` out of the merge (task files
+  resolves{{#if review}}, the reviewer checks again{{/if}}. `sv sync` and `sv land` leave `AI/Tasks` out of the merge (task files
   change on trunk only), so task-file tree conflicts do not occur.
 - **Cleaning up:** Claude Code does not remove an agent's working copy when the agent ends. The supervisor runs
   `sv wt remove <name>` after landing (refused while uncommitted changes exist) and checks `sv wt list` at
@@ -429,7 +464,7 @@ than one area, or leaves a real design choice open. Non-trivial work gets a plan
    the template is in `AI/Plans/README.md`).
 2. The plan states the problem, the chosen design with the alternatives considered, the **expected impact**
    (what changes for users, {{#if analyst}}computed values, stored rows, {{/if}}outputs or APIs, and why), config changes, tests,
-   docs to update, and an **effort estimate in agent terms**: number of {{#if git}}PRs{{else}}branches{{/if}}, expected review rounds,
+   docs to update, and an **effort estimate in agent terms**: number of {{#if git}}PRs{{else}}branches{{/if}}, expected {{#if review}}review{{else}}fix{{/if}} rounds,
    rough tokens per {{#if git}}PR{{else}}branch{{/if}} (e.g. ~150k for a small fix with tests, 1-2M for a large change), and fixed
    run times (migrations, rebuilds) that don't shrink with agent speed.
 3. The supervisor summarizes it for the user; the user approves (recorded with `tb decide`). Then
@@ -446,9 +481,9 @@ start approval).
 ## Delegation
 
 - **Pick the tier.** `executor` (strongest model) for plans, new designs and first implementations of large or
-  logic-heavy changes. `executor-light` for review fix lists, small contained bugs, docs/config and refactors
-  with a parity test. Escalate light -> full after two review rounds or on a design question. The reviewer
-  always runs on the strong model.
+  logic-heavy changes. `executor-light` for {{#if review}}review {{/if}}fix lists, small contained bugs, docs/config and refactors
+  with a parity test. Escalate light -> full after two {{#if review}}review{{else}}fix{{/if}} rounds or on a design question.{{#if review}} The reviewer
+  always runs on the strong model.{{/if}}
 - **Brief completely.** An agent starts cold. Its prompt names the task id, the branch, the plan, the decisions
   already made (copied from the task file), what done looks like, and anything private it may use but must never
   write into {{tracked}} files. The `task-delegate` skill has the templates.
@@ -466,14 +501,15 @@ start approval).
   the supervisor reads a worktree's report before removing that worktree{{else}} in the main checkout (the folder next
   to `<checkout>.worktrees`); the final message names the file{{/if}}. The supervisor does **not** read report files by
   default: it opens one only for a detail it needs now, and passes the file name (never its content) to the next
-  agent, e.g. the reviewer's report to the executor of a fix round. Briefs stay short the same way: they point to
+  agent, e.g. {{#if review}}the reviewer's report{{else}}the first executor's report{{/if}} to the executor of a fix round. Briefs stay short the same way: they point to
   the task, plan and report files instead of copying them.
 - **Record on return.** When an agent reports, the supervisor records the result in the task file at once
-  (branch, {{#if git}}PR{{else}}revision{{/if}}, verdict, findings, impact, proposed tasks, token count), moves the task and updates
+  (branch, {{#if git}}PR{{else}}revision{{/if}}, {{#if review}}verdict, findings, {{/if}}impact, proposed tasks, token count), moves the task and updates
   the handover.
 
 ## Review and landing
 
+{{#if review}}
 {{#if git}}
 1. Executor hands back the PR -> `tb move <id> 04 --pr <n>`; start the reviewer with the task, plan and
    decisions.
@@ -495,6 +531,24 @@ start approval).
    - `needs decision` -> move to 05 with the question for the user (`tb move <id> userreview --ask ...`);
      continue on the answer.
 {{/if}}
+{{else}}
+No reviewer runs in this project, so the supervisor decides from the executor's short final message (never by
+reading the diff itself):
+
+1. Executor hands back the {{#if git}}PR{{else}}branch and revision{{/if}}. It is **finished** when the message says the acceptance is met,
+   gives the evidence `AI/Testing.md` asks for (test result, what was run and seen) and leaves no question,
+   deviation or known problem open.
+2. Then:
+   - finished -> land at once, without asking: {{#if git}}`gh pr merge <n> --merge --delete-branch`{{else}}`sv land <branch> -m "<ID>: <title>"`{{/if}}, then
+     `tb move <id> 06 {{review_flag}} --reason "{{landed_reason}}"` (or straight to 07 when there is nothing
+     to deploy).
+   - something to fix that needs no decision (a failing test, an acceptance point not met, missing evidence) ->
+     the task stays in 03: `tb log <id> "fix round: <what>"` and send it back to the executor (or
+     executor-light) as a fix list on the same branch{{#if git}} and PR{{/if}}.
+   - something open for the user (a design question, a deviation from the task, a risk the executor names) ->
+     `tb move <id> userreview {{review_flag}} --ask "<question, options, recommendation>"`; on the answer, land
+     or send a fix round (`tb move <id> 03 --reason "..."`).
+{{/if}}
 {{#if deploy_prod}}
 3. Deploy to production as `AI/Context.md` ("Build, run and deploy") and the private deployment notes describe,
    check production as the task's Acceptance names, then `tb move <id> 07 --tokens "..."`.
@@ -507,7 +561,8 @@ start approval).
 3. Verify the acceptance on the landed {{main_ref}} (nothing is deployed in this project), then
    `tb move <id> 07 --tokens "..."`.
 {{/if}}
-4. Tell the user in two or three lines: what landed, its impact, anything they need to do.
+4. Tell the user in two or three lines: what landed, its impact, {{#if not review}}how to try it, {{/if}}anything they need to do.{{#if not review}} A problem
+   the user reports after that is a new `bug` task (or 06 -> 03 while the task is still in 06).{{/if}}
 
 Things an agent found but did not fix become new tasks (`tb new`, usually in 00-Conception), never silent
 scope creep.
@@ -515,7 +570,7 @@ scope creep.
 ## Token log
 
 At 07-Done, log the agents' token counts next to the plan's estimate, e.g.
-`--tokens "executor 108k, executor-light 30k, reviewer 56k (estimate ~150k)"`. Take each agent's count from its
+`--tokens "executor 108k, executor-light 30k{{#if review}}, reviewer 56k{{/if}} (estimate ~150k)"`. Take each agent's count from its
 completion notification; a resumed agent reports a cumulative count, so log the last value. Write them into the
 task log as soon as they arrive on long tasks (`tb log <id> "tokens so far: ..."`); they are lost after context
 compaction. The supervisor's own tokens are not counted. Over time this calibrates the estimates.
@@ -535,11 +590,11 @@ compaction. The supervisor's own tokens are not counted. Over time this calibrat
   prints a suggestion, e.g. `tasks: T012 01-Refinement → 02-Ready`){{#if git}}, pushed right away{{/if}}. Several task edits of
   one step can share a commit. Commit only task files, plans and the handover ({{#if git}}`git add AI`{{else}}`svn commit AI -m ...`{{/if}}), never
   stray code changes.
-- Code: only on task branches{{#if svn}} (`sv commit`){{/if}}, reaching {{main_ref}} only through a reviewed and {{#if git}}merged PR{{else}}landed branch
+- Code: only on task branches{{#if svn}} (`sv commit`){{/if}}, reaching {{main_ref}} only through a {{#if review}}reviewed and {{/if}}{{#if git}}merged PR{{else}}landed branch
   (`sv land`): one trunk commit per task, message `<ID>: <title>`{{/if}}.
 
 ## Confidentiality
 
 Anything that must not be published ({{confidential}}) stays out of {{tracked}} files, commit messages{{#if git}}, PR texts{{/if}}
 and agent reports, and is passed to agents only in their prompt, with the instruction never to write it anywhere
-{{tracked}}. Credentials and passwords are never given to AI tools at all. Reviewers check diffs for it.
+{{tracked}}. Credentials and passwords are never given to AI tools at all. {{#if review}}Reviewers check diffs for it.{{else}}Executors check their diff for it before every commit.{{/if}}

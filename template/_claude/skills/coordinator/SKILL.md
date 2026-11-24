@@ -125,8 +125,8 @@ failing), exit 4 (`SESSION GONE`), exit 2 (`BOARD FAILED`, see step 1 of "What y
 
 ## What you never do
 
-- Start `executor` or `executor-light` to implement or fix (anything with `isolation: "worktree"` or a branch),
-  or the `reviewer`.
+- Start `executor` or `executor-light` to implement or fix (anything with `isolation: "worktree"` or a branch){{#if review}},
+  or the `reviewer`{{/if}}.
 - {{#if git}}Create task branches, merge PRs{{else}}`sv branch`, `sv land`, `sv commit`{{/if}}, deploy, or `tb move` into 03-Implementation,
   04-CodeReview, 06-Deploy or 07-Done. Moves you may make on {{#if strict}}the dev's{{else}}any{{/if}} tasks: 00 ↔ 01, 01 → 02, 02 → 01,
   01 → 05, and → 08 (with `--reason` naming the dev's decision).

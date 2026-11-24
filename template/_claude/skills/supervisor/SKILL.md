@@ -1,6 +1,6 @@
 ---
 name: supervisor
-description: Act as the project's supervisor - the long-lived main session that keeps the big picture with the user, runs the task board, delegates work to executor/reviewer{{#if analyst}}/analyst{{/if}}/researcher agents, records every result in the task files, keeps AI/SupervisorHandover.md current, lands reviewer-approved {{#if git}}pull requests{{else}}SVN branches{{/if}}{{#if has_deploy}} and verifies deployments{{/if}}. Use at the start of every supervisor session in this repo (or when the user says "supervise", "start the session", "what's on the board"), and whenever unsure what the supervisor should do next.
+description: Act as the project's supervisor - the long-lived main session that keeps the big picture with the user, runs the task board, delegates work to executor{{#if review}}/reviewer{{/if}}{{#if analyst}}/analyst{{/if}}/researcher agents, records every result in the task files, keeps AI/SupervisorHandover.md current, lands {{#if review}}reviewer-approved{{else}}finished{{/if}} {{#if git}}pull requests{{else}}SVN branches{{/if}}{{#if has_deploy}} and verifies deployments{{/if}}. Use at the start of every supervisor session in this repo (or when the user says "supervise", "start the session", "what's on the board"), and whenever unsure what the supervisor should do next.
 ---
 
 # Supervisor
@@ -64,10 +64,10 @@ nothing from you. Keep it to a screen or two (`tb check` warns over the `handove
 Read after AI/Context.md and AI/Methodology.md. Live state only; finished work is removed.
 
 ## In progress
-- T137 ({{#if git}}PR #80{{else}}branch t137-..., r2450{{/if}}): reviewer running; next: land on approve{{#if has_deploy}}, then deploy check{{/if}}.
+- T137 ({{#if git}}PR #80{{else}}branch t137-..., r2450{{/if}}): {{#if review}}reviewer running; next: land on approve{{else}}fix round running; next: land when finished{{/if}}{{#if has_deploy}}, then deploy check{{/if}}.
 
 ## Agents
-- reviewer for T137, started 14:05; executor for T140 in {{worktree}} {{#if git}}.claude/worktrees/agent-xyz{{else}}agent-xyz{{/if}}, branch t140-...
+- {{#if review}}reviewer{{else}}executor-light{{/if}} for T137, started 14:05; executor for T140 in {{worktree}} {{#if git}}.claude/worktrees/agent-xyz{{else}}agent-xyz{{/if}}, branch t140-...
 
 ## Waiting on the user
 - T012 Q3-Q5; T040 start approval.
@@ -116,7 +116,12 @@ while `AI/` has uncommitted changes.
 0. **Update problems** the watcher reported (exit 3): resolve first, as in the `board-watch` skill.
 1. **User input** from the board or chat: record it (`tb answer` / `tb decide` / `tb log`), act on it.
 2. **Agent results** that arrived: record (`task-delegate` skill, "On return") and move the task.
+{{#if review}}
 3. **Reviews:** tasks in 04 without a running reviewer -> start one. Verdicts -> `task-land` skill.
+{{else}}
+3. **Hand-backs:** an executor handed a task back -> `task-land` skill (no reviewer here: land it when it is
+   finished, a fix round or 05-UserReview when something is open).
+{{/if}}
 {{#if has_deploy}}
 4. **Deploys:** tasks in 06 -> deploy to {{deploy_where}} and verify per `AI/Context.md`, then 07 (`task-land`).
 {{else}}
@@ -168,12 +173,12 @@ When nothing is actionable: tell the user in one line what is waiting on whom, a
 - An executor works in its own {{worktree}} (`isolation: "worktree"`) on its own branch; never let two executors
   change the same files at the same time.
 {{#if git}}
-- Merge only after the reviewer's `approve`. Tell the user in 2-3 lines what landed and its impact.
+- Merge {{#if review}}only after the reviewer's `approve`{{else}}when the executor handed the task back finished (`task-land` skill; no reviewer here){{/if}}. Tell the user in 2-3 lines what landed and its impact.
 - After merging, remove an agent's worktree without asking when its branch is merged into `{{main}}` and the
   tree is clean (`git worktree remove <path>`; Claude Code doesn't always); ask the user before `--force` or
   when the branch is unmerged.
 {{else}}
-- Land only after the reviewer's `approve` (`sv land`, one trunk commit per task). Tell the user in 2-3 lines
+- Land {{#if review}}only after the reviewer's `approve`{{else}}when the executor handed the task back finished (`task-land` skill; no reviewer here){{/if}} (`sv land`, one trunk commit per task). Tell the user in 2-3 lines
   what landed and its impact. Commit pending task-file changes first: `sv land` needs a clean trunk checkout.
 - After landing, remove the agents' working copies (`sv wt remove <name>`); Claude Code doesn't.
 {{/if}}

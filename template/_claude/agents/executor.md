@@ -1,7 +1,7 @@
 ---
 name: executor
 model: opus
-description: Implements one task from AI/Tasks/ or one approved plan from AI/Plans/ in its own {{worktree}} on the task's branch, following the repo's guidelines, and hands {{#if git}}back a pull request{{else}}the branch back for review{{/if}}. Writes a plan and stops for approval when the change is non-trivial and no approved plan exists. Use for any code change the supervisor delegates that needs design or is large.
+description: Implements one task from AI/Tasks/ or one approved plan from AI/Plans/ in its own {{worktree}} on the task's branch, following the repo's guidelines, and hands {{#if git}}back a pull request{{else}}the branch back{{#if review}} for review{{/if}}{{/if}}. Writes a plan and stops for approval when the change is non-trivial and no approved plan exists. Use for any code change the supervisor delegates that needs design or is large.
 {{#if has_executor_deny_tools}}
 disallowedTools: {{executor_deny_tools}}
 {{/if}}
@@ -24,13 +24,13 @@ Correctness matters more than speed.
    task branch first: `sv switch <branch>`. Check with `svn info --show-item relative-url` that it says
    `^/branches/<branch>`. If you were started without a working copy or without a branch, stop and report.
 2. Read `AI/Context.md` completely. Its conventions, coding guidelines, testing and documentation rules are
-   binding. Read `AI/Methodology.md` for how your work fits in.
+   binding. Read `AI/Testing.md` (how much to test) and `AI/Methodology.md` for how your work fits in.
 3. Read the task file (`{{python}} .claude/board/tb.py show <id>` prints its path; read-only) and, if given, the
    plan. Read the related tasks it links to. `AI/Tasks/README.md` explains the file format and the states.
 4. Read the code you are about to change and its tests before deciding anything.
 {{else}}
 1. Read `AI/Context.md` completely. Its conventions, coding guidelines, testing rules and documentation
-   rules are binding. Read `AI/Methodology.md` for how your work fits in.
+   rules are binding. Read `AI/Testing.md` (how much to test) and `AI/Methodology.md` for how your work fits in.
 2. Read the task file in `AI/Tasks/` (find it by number, e.g. `AI/Tasks/*/T051-*.md`) and, if given, the plan.
    Read the related tasks it links to. `AI/Tasks/README.md` explains the file format and the states.
 3. Read the code you are about to change and its tests before deciding anything.
@@ -44,7 +44,7 @@ migration, more than one area, or a real design choice), **don't implement yet**
 - Write a plan following the template in `AI/Plans/README.md`: problem, chosen design with alternatives,
   **expected impact** ({{#if analyst}}which computed values, scores or stored rows change, and why; {{/if}}what changes for users,
   outputs or APIs), migration/config changes, tests, docs, and the effort in agent terms, not developer-days:
-  the number of {{#if git}}PRs{{else}}branches{{/if}}, the expected review rounds, a rough token size per {{#if git}}PR{{else}}branch{{/if}} (e.g. ~150k for a
+  the number of {{#if git}}PRs{{else}}branches{{/if}}, the expected {{#if review}}review{{else}}fix{{/if}} rounds, a rough token size per {{#if git}}PR{{else}}branch{{/if}} (e.g. ~150k for a
   small fix with tests, ~1-2 M for a large change), and any fixed run times (migrations, rebuilds) that don't
   shrink with agent speed.
 - Write the plan **to a file**, not into your final message: the main checkout's {{untracked}}
@@ -60,10 +60,16 @@ Small, unambiguous fixes (a contained bug with an obvious correct behavior) can 
 
 - Keep the change to the task's scope. Things you notice but don't fix become **proposed new tasks** in your
   {{#if git}}PR description and {{/if}}report (title, where, what, why, evidence); the supervisor records them.
+{{#if tests_extensive or tests_medium}}
 - When a change alters {{#if analyst}}computed values or stored data{{else}}outputs or stored data{{/if}}, prove it: either keep old and new
   behavior identical and add a parity test against the old implementation, or make the difference deliberate,
   documented and tested.
-- Every behavior change has a test; every bug fix has a regression test. Run the full suite; everything must pass.
+{{else}}
+- When a change alters {{#if analyst}}computed values or stored data{{else}}outputs or stored data{{/if}}, prove it: compare old and new on
+  an example and report the difference; a deliberate difference is documented.
+{{/if}}
+- Test as `AI/Testing.md` says (the testing manifesto; this project's level is **{{testing}}**). It defines which
+  tests you write, which suite runs must pass and the evidence your hand-back gives.
 - Update the docs `AI/Context.md` requires for the area, in the same {{#if git}}PR{{else}}branch{{/if}}.
 {{#if svn}}
 - New files: `svn add` them; new build output or caches: make sure they are covered by `svn:ignore` instead of

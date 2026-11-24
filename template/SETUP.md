@@ -1,7 +1,7 @@
 # Setting up the AI coding harness in {{project}}
 
 This bundle was generated for: **{{vcs_name}}**, main line `{{main}}`, {{#if multiuser}}multi-user ({{#if strict}}strict{{else}}open{{/if}} ownership; people: {{people_json}}){{else}}single user ({{user}}){{/if}},
-{{#if analyst}}with{{else}}without{{/if}} the analyst agent, deploy target: {{deploy_where}}. The answers are in `harness-answers.json`
+{{#if analyst}}with{{else}}without{{/if}} the analyst agent, deploy target: {{deploy_where}}; testing level **{{testing}}**, {{#if review}}with{{else}}without{{/if}} code review. The answers are in `harness-answers.json`
 (keep it: it rebuilds the same harness from the toolkit after an update).
 
 ## 1. Copy the files
@@ -10,7 +10,7 @@ Unzip into the root of the project's main checkout ({{checkout_phrase}}). Nothin
 unless the project already has a file of the same name; `CLAUDE.md` is the one to merge by hand if it exists.
 Files:
 
-- `CLAUDE.md` (entry point for Claude Code), `AI/` (Context, Methodology, Tasks, Plans, SupervisorHandover),
+- `CLAUDE.md` (entry point for Claude Code), `AI/` (Context, Methodology, Testing, Tasks, Plans, SupervisorHandover),
 - `.claude/settings.json` (permissions and hooks), `.claude/hooks/reload.py`, `.claude/agents/`, `.claude/skills/`,
 - `.claude/board/` (the task board tool `tb`){{#if svn}}, `.claude/svn/` (the SVN workflow tool `sv`){{/if}}.
 
@@ -43,7 +43,7 @@ creates a throw-away repository with `svnadmin`){{/if}}.
 
 `AI/Context.md` is a skeleton with TODO markers: the project description, structure, core design ideas, coding
 guidelines, testing, documentation rules, build/run/deploy{{#if has_deploy}} (how {{main_ref}} reaches {{deploy_where}} and how the result is
-checked){{/if}}. Every executor and reviewer reads it completely at the start of every run; keep it under ~20 KB.
+checked){{/if}}. Every executor{{#if review}} and reviewer{{/if}} reads it completely at the start of every run; keep it under ~20 KB.
 `/init` in Claude Code gives a first draft; shorten it to the rules an agent must not break.
 
 Review `.claude/agents/*.md` once: the templates speak of tests, docs and data in general terms; add the one or
@@ -82,3 +82,21 @@ The harness is generated from a toolkit. To change a rule for every project, cha
 templates and rebuild with `harness-answers.json`; to change it for this project only, edit the files here (the
 next rebuild then needs a merge). The board tool and its tests are plain code: fix them here and port the fix
 back to the toolkit.
+
+### Changing how much quality assurance the project gets
+
+Two settings decide it; the `quality` answer is only a preset for their defaults (thorough: extensive tests and
+code review; balanced: medium tests and code review; simple: low tests, no code review).
+
+- **`testing`** (extensive, medium, low, off; here: **{{testing}}**) is the level of `AI/Testing.md`, the testing
+  manifesto the executors{{#if review}} and the reviewer{{/if}} read. To change it, rebuild with the new answer and replace
+  `AI/Testing.md` and `.claude/agents/executor.md`{{#if review}} and `reviewer.md`{{/if}} (the level is named there); `AI/Context.md` and
+  `AI/Methodology.md` name it in one line each.
+- **`review`** (here: **{{#if review}}on{{else}}off{{/if}}**) decides whether a reviewer agent checks every task in 04-CodeReview before it
+  lands. Without it the supervisor lands a finished task straight from 03-Implementation and asks the user only
+  when something is open. To change it, rebuild and replace `.claude/board/board.json` (`type_rules`),
+  `.claude/agents/` (the reviewer comes or goes), `.claude/skills/`, `AI/Methodology.md`, `AI/Tasks/README.md`
+  and `CLAUDE.md`; land or move back any task that sits in 04 before switching the review off.
+
+In `harness-answers.json` the two settings are recorded next to `quality`: to switch the preset, change `quality`
+and delete the `testing` and `review` lines (or set them), otherwise the recorded values win.

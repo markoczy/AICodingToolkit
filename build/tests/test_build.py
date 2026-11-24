@@ -143,7 +143,116 @@ def test_advanced_answers_reach_the_output(tmp_path):
     assert board["watch"]["hold_seconds"] == 0 and "hours" not in board["watch"]
     assert "200k tokens" in (out / ".claude" / "skills" / "supervisor" / "SKILL.md").read_text(encoding="utf-8")
     questions = build.load_questions()
-    assert [q["id"] for q in questions if q.get("advanced")][0] == "compact_window"
+    assert [q["id"] for q in questions if q.get("advanced")][:3] == ["testing", "review", "compact_window"]
+
+
+class TestQuality:
+    """The quality preset sets the defaults of `testing` and `review`; each can be answered on its own."""
+
+    @pytest.mark.parametrize("quality, testing, review", [
+        (None, "extensive", True), ("thorough", "extensive", True), ("balanced", "medium", True),
+        ("simple", "low", False)])
+    def test_presets(self, quality, testing, review):
+        answers = build.example_answers("git")
+        for key in ("quality", "testing", "review"):
+            answers.pop(key, None)
+        if quality:
+            answers["quality"] = quality
+        done = build.validate(answers)
+        assert (done["quality"], done["testing"], done["review"]) == (quality or "thorough", testing, review)
+        ctx = build.context(answers)
+        assert ctx["review"] is review and ctx["testing"] == testing and ctx[f"tests_{testing}"]
+        assert [ctx[f"tests_{level}"] for level in ("extensive", "medium", "low", "off")].count(True) == 1
+
+    def test_each_setting_overrides_the_preset(self):
+        answers = build.example_answers("git")
+        answers.update({"quality": "simple", "testing": "off", "review": True})
+        done = build.validate(answers)
+        assert (done["testing"], done["review"]) == ("off", True)
+        answers.update({"quality": "thorough", "testing": "extensive", "review": "no"})
+        assert build.validate(answers)["review"] is False
+        answers["testing"] = "some"
+        with pytest.raises(build.BuildError, match="testing: 'some' is not one of"):
+            build.validate(answers)
+
+    def test_the_default_build_is_the_thorough_one(self, tmp_path):
+        answers = build.example_answers("git")
+        for key in ("quality", "testing", "review"):
+            answers.pop(key, None)
+        build.build(answers, tmp_path / "plain")
+        build.build({**answers, "quality": "thorough", "testing": "extensive", "review": True}, tmp_path / "named")
+        for path in (tmp_path / "plain").rglob("*"):
+            if path.is_file():
+                assert path.read_bytes() == (tmp_path / "named" / path.relative_to(tmp_path / "plain")).read_bytes()
+        board = json.loads((tmp_path / "plain" / ".claude" / "board" / "board.json").read_text(encoding="utf-8"))
+        assert list(board["type_rules"]) == ["research"]
+        assert (tmp_path / "plain" / ".claude" / "agents" / "reviewer.md").exists()
+
+    @pytest.mark.parametrize("vcs", ["git", "svn"])
+    @pytest.mark.parametrize("testing, review", [("extensive", False), ("medium", True), ("low", False),
+                                                 ("off", True), ("off", False)])
+    def test_every_combination_builds(self, tmp_path, vcs, testing, review):
+        answers = build.example_answers(vcs)
+        answers.update({"testing": testing, "review": review})
+        out = tmp_path / "out"
+        build.build(answers, out)
+        for path in out.rglob("*"):
+            rel = path.relative_to(out).as_posix()
+            if path.is_dir() or "web/templates" in rel:
+                continue
+            if path.suffix == ".json":
+                json.loads(path.read_text(encoding="utf-8"))
+            if path.suffix in (".md", ".json", ".css", ".txt"):
+                assert "{{" not in path.read_text(encoding="utf-8"), rel
+
+        def text(rel):
+            return (out / rel).read_text(encoding="utf-8")
+
+        manifesto = text("AI/Testing.md")
+        assert f"Level: **{testing}**" in manifesto
+        assert [f"## {name}:" in manifesto for name in ("Extensive", "Medium", "Low", "Off")] == \
+            [testing == level for level in ("extensive", "medium", "low", "off")]
+        assert ("The reviewer judges tests against this level" in manifesto) == review
+        executor = text(".claude/agents/executor.md")
+        assert "AI/Testing.md" in executor and f"level is **{testing}**" in executor
+        assert ("add a parity test" in executor) == (testing in ("extensive", "medium"))
+        assert "Every behavior change has a test" not in executor      # the rule lives in the manifesto only
+        assert "Untested new functionality" not in text("AI/Context.md")
+
+        assert (out / ".claude" / "agents" / "reviewer.md").exists() == review
+        board = json.loads(text(".claude/board/board.json"))
+        skipping = [name for name in board["type_rules"] if name != "research"]
+        assert skipping == ([] if review else [name for name in answers["task_types"] if name != "research"])
+        methodology, land, delegate = (text("AI/Methodology.md"), text(".claude/skills/task-land/SKILL.md"),
+                                       text(".claude/skills/task-delegate/SKILL.md"))
+        assert ("runs **without code review**" in methodology) == (not review)
+        assert ("## Reviewer verdict" in land) == review and ("## Executor hand-back" in land) == (not review)
+        assert ("| `reviewer` |" in delegate) == review and ("**Reviewer**" in delegate) == review
+        if not review:
+            for name, body in (("Methodology", methodology), ("task-land", land), ("task-delegate", delegate),
+                               ("supervisor", text(".claude/skills/supervisor/SKILL.md")),
+                               ("Tasks/README", text("AI/Tasks/README.md"))):
+                assert "reviewer approved" not in body and "codereview" not in body, name
+
+    def test_a_board_without_review_loads_and_skips_04(self, tmp_path):
+        answers = build.example_answers("git")
+        del answers["testing"], answers["review"]      # completed answers carry them; the preset sets them anew
+        answers["quality"] = "simple"
+        out = tmp_path / "out"
+        build.build(answers, out)
+        script = ("import sys; sys.path.insert(0, '.claude/board')\n"
+                  "from taskboard.config import load_board_config\n"
+                  "from taskboard import workflow\n"
+                  "config = load_board_config('.claude/board/board.json', with_local=False)\n"
+                  "print(sorted(workflow.unused_states(config['types'], config['type_rules'])))\n"
+                  "print(workflow.allowed_moves('bug', '03-Implementation', config['type_rules']))\n"
+                  "print(workflow.allowed_moves('research', '03-Implementation', config['type_rules']))\n")
+        done = subprocess.run([sys.executable, "-c", script], cwd=out, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        unused, bug, research = done.stdout.splitlines()
+        assert unused == "['04-CodeReview']"
+        assert "04-CodeReview" not in bug and "07-Done" in bug and "06-Deploy" in bug
+        assert "06-Deploy" not in research and "07-Done" in research
 
 
 def _frontmatter(path: Path) -> dict:

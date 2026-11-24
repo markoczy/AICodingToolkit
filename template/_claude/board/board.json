@@ -7,6 +7,9 @@
   "plans_dir": "AI/Plans",
   "types": {{types_json}},
   "type_rules": {
+{{#if not review}}
+{{no_review_rules}}
+{{/if}}
     "research": {
       "moves": {
         "03-Implementation": ["01-Refinement", "02-Ready", "05-UserReview", "07-Done", "08-Dropped"],

@@ -11,12 +11,12 @@ their own tasks, no code executors.{{/if}}
 
 {{#if git}}
 Version control is **git**. The main checkout stays on `{{main}}`; task branches are git branches, agents work
-in git worktrees under `.claude/worktrees/`, and code reaches `{{main}}` only through a reviewed and merged pull
+in git worktrees under `.claude/worktrees/`, and code reaches `{{main}}` only through a {{#if review}}reviewed and {{/if}}merged pull
 request.
 {{else}}
 Version control is **Subversion**. This checkout is the main checkout and stays on `^/trunk`. Task branches live
 under `^/branches/`, agents work in SVN working copies in `../<checkout>.worktrees/` (created by the
-WorktreeCreate hook), and code reaches trunk only through `{{python}} .claude/svn/sv.py land` after review: one
+WorktreeCreate hook), and code reaches trunk only through `{{python}} .claude/svn/sv.py land`{{#if review}} after review{{/if}}: one
 trunk commit per task. Reference: [.claude/svn/README.md](.claude/svn/README.md).
 {{/if}}
 
@@ -46,7 +46,7 @@ Keep, verbatim where possible:
 - Unresolved errors: the exact message, plus the file and line.
 - Decisions, findings, and subagent results that came after the last edit to `AI/SupervisorHandover.md`, each
   with its one-line reason.
-- Subagents still running or awaiting review, with their task and agent id.
+- Subagents still running{{#if review}} or awaiting review{{/if}}, with their task and agent id.
 - Standing user constraints given in chat that no {{tracked}} file records (one line each).
 
 Drop:

@@ -21,7 +21,7 @@ comments{{else}}land, don't create or delete branches{{/if}}. `Write` is only fo
 
 ## Steps
 
-1. Read `AI/Context.md`, the task file and the plan.
+1. Read `AI/Context.md`, `AI/Testing.md` (how much this project tests), the task file and the plan.
 {{#if git}}
 2. Get the PR: `gh pr view <n>` and `gh pr diff <n>`. To run it, check out the PR branch into a separate
    worktree in a temp directory (`git worktree add <tmp> <branch>`, after `git fetch`); remove the worktree when
@@ -41,8 +41,9 @@ comments{{else}}land, don't create or delete branches{{/if}}. `Write` is only fo
    - **Intent:** does it implement the task or plan, all of it, and nothing unrequested? Flag scope creep and
      silent behavior changes.
    - **Correctness:** edge cases (empty input, boundaries, units, numeric tolerance{{#if analyst}}, NaN, warm-up, look-ahead,
-     time zones{{/if}}, error paths), error handling that hides failures, and whether the tests actually exercise the
-     changed code path (a test that passes on {{main_ref}} too proves nothing).
+     time zones{{/if}}, error paths), error handling that hides failures, and the tests, judged against the level
+     of `AI/Testing.md`{{#if not tests_off}}: do the tests it requires exist, and do they actually exercise the changed code path (a test
+     that passes on {{main_ref}} too proves nothing){{/if}}. Don't ask for tests the level does not require.
    - **Guidelines:** the rules in `AI/Context.md`, the required doc updates, the plan status set, and **no task
      file in `AI/Tasks/` changed by the {{#if git}}PR{{else}}branch{{/if}}** (task files change {{on_main}} only). No build output
      or caches committed.

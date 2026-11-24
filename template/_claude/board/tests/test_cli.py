@@ -1345,7 +1345,76 @@ class TestTypeRules:
             config = load_board_config(with_local=False)
         except BoardConfigError:
             pytest.skip("no readable board.json next to the package (the project's build renders it)")
-        assert config["type_rules"] == workflow.DEFAULT_TYPE_RULES
+        # The research entry is the code default; a build without code review adds one entry per other type.
+        assert config["type_rules"]["research"] == workflow.DEFAULT_TYPE_RULES["research"]
+        for task_type, rules in config["type_rules"].items():
+            if task_type != "research":
+                assert rules["refuse"] == {"03-Implementation": ["04-CodeReview"], "05-UserReview": ["04-CodeReview"]}
+
+    # A type on a board without code review (what the harness build writes for every type but research).
+    NO_REVIEW = {"moves": {"03": ["01", "02", "05", "06", "07", "08"], "05": ["01", "02", "03", "06", "07", "08"]},
+                 "refuse": {"03": ["04"], "05": ["04"]}}
+
+    def test_a_type_without_code_review_lands_from_implementation(self, repo, capsys):
+        self.configure(repo, {"bug": self.NO_REVIEW})
+        task_id = ready_task(repo)
+        assert tb(repo, "move", task_id, "ready") == 0
+        assert tb(repo, "move", task_id, "3", "--branch", "t001-a-task") == 0
+        capsys.readouterr()
+        assert tb(repo, "show", task_id) == 0
+        assert "next states: 01-Refinement, 02-Ready, 05-UserReview, 06-Deploy, 07-Done, 08-Dropped" in \
+            capsys.readouterr().out
+        assert tb(repo, "move", task_id, "codereview", "--pr", "7") == 1
+        err = capsys.readouterr().err
+        assert "bug task" in err and "is not on the path" in err
+        # Landing straight from 03 asks for the same record as landing after a review: how it landed, the tokens.
+        assert tb(repo, "move", task_id, "done", "--pr", "7") == 1
+        err = capsys.readouterr().err
+        assert "say how the change landed" in err and "--tokens" in err
+        assert tb(repo, "move", task_id, "deploy", "--pr", "7", "--reason", "merged PR #7 into master") == 0
+        t = task(repo)
+        assert (t["state"], t["header"]["pr"], t["header"]["waiting_on"]) == ("06-Deploy", 7, "supervisor")
+        assert tb(repo, "move", task_id, "done", "--tokens", "executor 90k") == 0
+        assert check(repo) == []
+
+    def test_a_type_without_code_review_goes_to_the_user_with_a_question_and_lands_from_there(self, repo, capsys):
+        self.configure(repo, {"bug": self.NO_REVIEW})
+        task_id = ready_task(repo)
+        assert tb(repo, "move", task_id, "ready") == 0
+        assert tb(repo, "move", task_id, "3", "--branch", "t001-a-task") == 0
+        assert tb(repo, "move", task_id, "userreview", "--pr", "7", "--ask", "Keep the old format? (a) yes (b) no") == 0
+        assert task(repo)["header"]["waiting_on"] == "user"
+        capsys.readouterr()
+        assert tb(repo, "move", task_id, "codereview") == 1
+        assert "is not on the path" in capsys.readouterr().err
+        assert tb(repo, "answer", task_id, "Q1", "a", "--via", "chat", "--answered-by", "user") == 0
+        assert tb(repo, "move", task_id, "done", "--reason", "merged PR #7 into master", "--tokens", "executor 90k") == 0
+        assert task(repo)["state"] == "07-Done"
+        assert check(repo) == []
+
+    def test_other_types_keep_the_review_when_one_type_skips_it(self, repo, capsys):
+        self.configure(repo, {"bug": self.NO_REVIEW})
+        task_id = ready_task(repo, task_type="feature")
+        assert tb(repo, "move", task_id, "ready") == 0
+        assert tb(repo, "move", task_id, "3", "--branch", "t001-a-task") == 0
+        capsys.readouterr()
+        assert tb(repo, "move", task_id, "done", "--pr", "7", "--reason", "r", "--tokens", "n/a") == 1
+        assert "is not an allowed move" in capsys.readouterr().err
+        assert tb(repo, "move", task_id, "codereview", "--pr", "7") == 0
+
+    def test_unused_states(self):
+        types = ["bug", "feature", "research"]
+        assert workflow.unused_states(types) == set()
+        assert workflow.unused_states([]) == set()
+        rules = self.validate_rules({"bug": self.NO_REVIEW, **workflow.DEFAULT_TYPE_RULES})
+        assert workflow.unused_states(types, rules) == set()        # a feature still goes through the review
+        rules = self.validate_rules({"bug": self.NO_REVIEW, "feature": self.NO_REVIEW,
+                                     **workflow.DEFAULT_TYPE_RULES})
+        assert workflow.unused_states(types, rules) == {"04-CodeReview"}
+
+    def validate_rules(self, rules):
+        from taskboard.config import _type_rules
+        return _type_rules(rules, ["bug", "feature", "research"])
 
     def test_research_path_from_the_config(self, repo, capsys):
         # A custom path: research may go 03 -> 04 and 03 -> 07, needs no tokens, but needs a branch.

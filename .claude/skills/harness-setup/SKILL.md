@@ -16,12 +16,19 @@ defaults are in `build/questions.json`; the builder is `build/build.py`. Never a
    for `mode == 'multi'`, `main_branch` only for git). Offer the options as (a), (b), (c) and name the default,
    so one letter or "default" answers.
 2. Ask several questions per message where they are independent (project name, vcs and mode together; then
-   the people and ownership; then analyst, deploy and task types; then colours, port, python and
+   the people and ownership; then analyst, deploy, the quality preset and task types; then colours, port, python and
    confidentiality). Keep each message short.
 3. If the user already gave answers in their request or has a `harness-answers.json` from an earlier build,
-   use those and ask only what is missing or what they want to change.
+   use those and ask only what is missing or what they want to change. An earlier answers file records
+   `testing` and `review` next to `quality`: when the user changes the preset, drop those two so the preset sets
+   them again (unless the user chose them one by one).
+   For `quality`, say in one line each what the presets mean for a user who doesn't know the harness:
+   thorough = every change tested and reviewed by a second agent (best quality, most tokens); balanced = fewer
+   tests, still reviewed; simple = few tests, no reviewer, finished work lands at once (cheapest; the user is
+   the only check).
 4. **Advanced settings** last, as one table, not one by one: every question with `advanced: true`, with its
-   default and a one-line meaning taken from its prompt (compaction window and idle compaction of every session, the agents' own
+   default and a one-line meaning taken from its prompt (the testing level and the code review, whose defaults
+   follow the quality preset: show the values the preset gives; compaction window and idle compaction of every session, the agents' own
    window, the tools removed from every session and from the executors,
    the watcher's quiet, hold and update seconds, the board's idle minutes, the reload budget). Say that the defaults
    suit most projects and ask whether they are fine or which to change; record only the ones the user changes,
@@ -49,7 +56,7 @@ python build/build.py --answers <scratchpad>/answers.json --out <scratchpad>/har
 ## 3. Hand over
 
 Tell the user, in a few lines: the zip path, what the bundle contains for their answers (vcs, mode, ownership,
-agents, deploy target, the advanced values that differ from the defaults), and that `SETUP.md` inside the zip lists the steps (unzip into the main checkout,
+agents, deploy target, the testing level and whether a reviewer runs, the advanced values that differ from the defaults), and that `SETUP.md` inside the zip lists the steps (unzip into the main checkout,
 ignore rules, `pip install`, fill `AI/Context.md`, `tb me`, first commit, `/supervisor`). Offer to walk through
 the setup in the target checkout if they name it. Keep `answers.json` next to the zip (copy it into `dist/`
 as `<project-slug>-answers.json`) so the harness can be rebuilt after a toolkit update.

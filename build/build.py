@@ -52,6 +52,7 @@ PATH_CONDITIONS = [
     (".claude/skills/coordinator", "multiuser"),
     (".claude/skills/coordinator/**", "multiuser"),
     (".claude/agents/analyst.md", "analyst"),
+    (".claude/agents/reviewer.md", "review"),
     ("harness.gitignore", "git"),
     (".claude/board/gitignore", "git"),
     ("svn-ignore.txt", "svn"),
@@ -258,6 +259,18 @@ def shade(color: str, lightness_delta: float) -> str:
     return _rgb_to_hex(colorsys.hls_to_rgb(h, max(0.0, min(1.0, l + lightness_delta)), s))
 
 
+def _no_review_rules(types: list) -> str:
+    """
+    The `type_rules` lines of board.json for a project without code review: every type but `research` (which has
+    its own entry in the template) lands from 03-Implementation or 05-UserReview and never enters 04-CodeReview.
+    """
+    rule = ('{"moves": {"03-Implementation": ["01-Refinement", "02-Ready", "05-UserReview", "06-Deploy", "07-Done", '
+            '"08-Dropped"], "05-UserReview": ["01-Refinement", "02-Ready", "03-Implementation", "06-Deploy", '
+            '"07-Done", "08-Dropped"]}, "refuse": {"03-Implementation": ["04-CodeReview"], '
+            '"05-UserReview": ["04-CodeReview"]}}')
+    return "\n".join(f"    {json.dumps(name)}: {rule}," for name in types if name != "research")
+
+
 def context(answers: dict) -> dict:
     """Flags and values the templates use, from validated answers."""
     a = validate(answers)
@@ -273,6 +286,7 @@ def context(answers: dict) -> dict:
     types = list(a["task_types"])
     roles = ["user", "supervisor", "executor", "reviewer", "researcher"] + (["analyst"] if a["analyst"] else [])
     primary, accent = a["color_primary"].lower(), a["color_accent"].lower()
+    review, testing = bool(a["review"]), a["testing"]
 
     ctx = {
         # flags
@@ -282,6 +296,14 @@ def context(answers: dict) -> dict:
         "analyst": bool(a["analyst"]),
         "deploy_prod": deploy == "production", "deploy_test": deploy == "test", "deploy_none": deploy == "none",
         "has_deploy": deploy != "none",
+        # quality gears: the reviewer agent and 04-CodeReview, and the level of AI/Testing.md
+        "review": review,
+        "testing": testing,
+        "tests_extensive": testing == "extensive", "tests_medium": testing == "medium",
+        "tests_low": testing == "low", "tests_off": testing == "off",
+        "approved_suffix": ", reviewer approved" if review else "",
+        "land_from": "04" if review else "03",   # the state a finished task lands from
+        "no_review_rules": _no_review_rules(types),
         # project
         "project": a["project_name"],
         "board_title": f"{a['project_name']} · AI Task Board",
@@ -326,7 +348,7 @@ def context(answers: dict) -> dict:
             "review_flag": "--pr <n>",
             "review_ref": "PR #<n>",
             "review_noun": "pull request",
-            "landed_reason": f"merged PR #<n> into {main}, reviewer approved",
+            "landed_reason": f"merged PR #<n> into {main}" + (", reviewer approved" if review else ""),
             "landed_status": "implemented in PR #<n>",
             "worktree": "worktree",
             "worktrees": "worktrees",
@@ -350,7 +372,7 @@ def context(answers: dict) -> dict:
             "review_flag": "--rev <n>",
             "review_ref": "r<n>",
             "review_noun": "branch revision",
-            "landed_reason": "merged into trunk r<n>, reviewer approved",
+            "landed_reason": "merged into trunk r<n>" + (", reviewer approved" if review else ""),
             "landed_status": "implemented in trunk r<n>",
             "worktree": "working copy",
             "worktrees": "working copies",

@@ -2,7 +2,7 @@
 
 This is the entry point for an AI agent (or any contributor) working on this codebase. Read this first. It
 covers the system's design in short, its conventions, and the rules for changing it; the detail sits next to the
-area it describes and is linked from here. Keep it under about 20 KB: the executor and the reviewer read it
+area it describes and is linked from here. Keep it under about 20 KB: the executor{{#if review}} and the reviewer{{/if}} read{{#if not review}}s{{/if}} it
 completely at the start of every run, so every paragraph costs tokens on every task.
 
 > **TODO (project setup):** the sections below are the skeleton the harness expects. Fill them in for this
@@ -23,6 +23,7 @@ compatibility, ...).
 ├── AI/
 │   ├── Context.md            # this file
 │   ├── Methodology.md        # roles, ground rules, task flow, branches and reviews, plans
+│   ├── Testing.md            # the testing manifesto: how much is tested (level {{testing}})
 │   ├── SupervisorHandover.md # the supervisor's live state (work in progress, agents, open decisions)
 │   ├── Plans/                # point-in-time design documents (not living docs)
 │   └── Tasks/                # one file per task, one folder per state (README.md has the rules)
@@ -49,9 +50,8 @@ Each idea in a few lines, with the rule an agent must not break and a link to th
 ## Testing
 
 - TODO: where tests live, how they are organized, how to run the whole suite and one file.
-- Untested new functionality is not acceptable: every behavior change has a test, every bug fix a regression
-  test.
-- No live network calls and no dependency on real production data in tests.
+- How much is tested, and what a hand-back must show, is defined in [Testing.md](Testing.md) (the testing
+  manifesto, level **{{testing}}**); this section holds only the project's own facts.
 
 ```bash
 # TODO: the command that runs the full suite
@@ -67,7 +67,7 @@ Each idea in a few lines, with the rule an agent must not break and a link to th
   find but won't fix now goes into your hand-back as a proposed task; the supervisor records it.
 - **Working model with agents.** `AI/Methodology.md` defines it: a supervising session keeps the big picture
   with the user and delegates to the **executor** / **executor-light** (implement one task on its branch, never
-  land), the **reviewer** (verdict with evidence){{#if analyst}}, the **analyst** (data questions on a read-only copy){{/if}} and
+  land){{#if review}}, the **reviewer** (verdict with evidence){{/if}}{{#if analyst}}, the **analyst** (data questions on a read-only copy){{/if}} and
   the **researcher** (reading-heavy questions). Agent definitions: `.claude/agents/`.
 
 ## Build, run and deploy

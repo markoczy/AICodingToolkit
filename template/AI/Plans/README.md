@@ -39,7 +39,7 @@ Which docs change in the same {{#if git}}PR{{else}}branch{{/if}}.
 
 ## Effort
 - {{#if git}}PRs{{else}}Branches{{/if}}: <n> (what each contains)
-- Review rounds expected: <n>
+- {{#if review}}Review{{else}}Fix{{/if}} rounds expected: <n>
 - Tokens per {{#if git}}PR{{else}}branch{{/if}} (agent terms): ~<n>k
 - Fixed run times (migrations, backfills, rebuilds): <duration>
 

@@ -24,6 +24,7 @@ from ..textedit import MAX_INPUT_LENGTH, EditError, ForbiddenError, add_note, an
 from ..update import banner
 from ..vcs import backend
 from ..watch import request_wake
+from ..workflow import unused_states
 from .options import parse_options, question_texts
 from .render import link_paths, render_document, render_markdown
 
@@ -355,6 +356,9 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
                 columns[task["state"]].append(card)
         for cards in columns.values():
             cards.sort(key=lambda c: (PRIORITY_ORDER.get(str(c["priority"]), 3), c["id"]))
+        for state in unused_states(config.get("types") or [], config.get("type_rules")):
+            if not columns[state]:
+                del columns[state]
         return render_template(
             "board.html", columns=columns, problems=problems, sources=config["sources"],
             selected_source=selected_source, selected_priority=selected_priority, selected_owner=selected_owner,

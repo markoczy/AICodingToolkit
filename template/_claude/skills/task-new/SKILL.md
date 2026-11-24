@@ -1,6 +1,6 @@
 ---
 name: task-new
-description: Record a new task on the board - an idea or problem from the user, a bug{{#if analyst}} or data issue{{/if}} found in passing, or a task an executor{{#if analyst}}, reviewer or analyst{{else}} or reviewer{{/if}} proposed. Use whenever something needs doing that isn't done right now in this conversation, so it is never lost and never silently done.
+description: Record a new task on the board - an idea or problem from the user, a bug{{#if analyst}} or data issue{{/if}} found in passing, or a task an {{#if review}}executor{{#if analyst}}, reviewer or analyst{{else}} or reviewer{{/if}}{{else}}executor{{#if analyst}} or analyst{{/if}}{{/if}} proposed. Use whenever something needs doing that isn't done right now in this conversation, so it is never lost and never silently done.
 ---
 
 # New task
@@ -23,11 +23,11 @@ from the files you have).
 {{/if}}
 3. **Write the Problem with evidence:** what is wrong or missing, where (file:line, config, command, URL), how
    it shows (numbers, dates, screenshots described), who reported it. For a proposal from an agent, copy its
-   evidence and name the source ("proposed by the reviewer of {{#if git}}PR #81{{else}}branch t041-export{{/if}}").
+   evidence and name the source ("proposed by the {{#if review}}reviewer{{else}}executor{{/if}} of {{#if git}}PR #81{{else}}branch t041-export{{/if}}").
 
 ```bash
 tb new --title "Weekly export of an unfinished week is stored as final" --type bug --priority high \
-  --problem "Reviewer of {{#if git}}PR #81{{else}}t041-export{{/if}}, 2026-10-24: export.py:88 takes the open week; 3 of 64 files in the sample end mid-week."
+  --problem "{{#if review}}Reviewer{{else}}Executor{{/if}} of {{#if git}}PR #81{{else}}t041-export{{/if}}, 2026-10-24: export.py:88 takes the open week; 3 of 64 files in the sample end mid-week."
 ```
 
    For a longer Problem, write it to a temp file and use `--problem-file <path>`. Keep it publishable: no

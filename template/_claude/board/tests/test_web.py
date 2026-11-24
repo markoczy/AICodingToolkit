@@ -539,6 +539,23 @@ class TestApp:
         assert "P002-broken.md" in self.column(html, "00-Conception")
         assert "private: 00-Conception/P002-broken.md" in html
 
+    def test_a_state_no_type_can_reach_has_no_column_while_it_is_empty(self, root):
+        skip = {"moves": {"03": ["01", "02", "05", "06", "07", "08"], "05": ["01", "02", "03", "06", "07", "08"]},
+                "refuse": {"03": ["04"], "05": ["04"]}}
+
+        def board(types, rules):
+            config = validate_board_config(config_dict(root, types=types, type_rules=rules))
+            return LocalClient(create_app(config).test_client()).get("/").get_data(as_text=True)
+
+        assert "<h2>04-CodeReview " in board(["bug", "feature"], {"bug": skip})
+        html = board(["bug", "feature"], {"bug": skip, "feature": skip})
+        assert "<h2>04-CodeReview " not in html and "<h2>03-Implementation " in html and "<h2>06-Deploy " in html
+        # A task that sits there (from before the rules changed) keeps its column.
+        review = root / "04-CodeReview"
+        review.mkdir(exist_ok=True)
+        (review / "T009-old.md").write_bytes(TASK.replace("T001", "T009").encode())
+        assert "T009" in self.column(board(["bug", "feature"], {"bug": skip, "feature": skip}), "04-CodeReview")
+
     def test_card_fields(self, client):
         html = self.column(client.get("/").get_data(as_text=True), "01-Refinement")
         for text in ("A task", "bug", "high", "public", "waiting on you", "2026-10-02",

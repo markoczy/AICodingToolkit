@@ -16,11 +16,19 @@ break them. Task files change {{#if git}}in a checkout of `{{main}}`{{else}}in t
 | `01-Refinement` | Solution, scope and acceptance are worked out; questions are asked and answered; a plan is written if the change is non-trivial. | the user approved the approach and no question is open |
 | `02-Ready` | Approved and unblocked; anyone can start it. | someone starts it |
 {{#if git}}
-| `03-Implementation` | Being worked on (branch named in the header). | a pull request is open |
+| `03-Implementation` | Being worked on (branch named in the header). | a pull request is open{{#if not review}} and the supervisor lands it{{/if}} |
+{{#if review}}
 | `04-CodeReview` | Pull request `pr` is reviewed for intent, correctness, scope and {{#if analyst}}data {{/if}}impact. | the reviewer approves, or it goes back to 03 |
 {{else}}
-| `03-Implementation` | Being worked on (SVN branch `^/branches/<branch>` named in the header). | the executor hands back a branch revision for review |
+| `04-CodeReview` | Not used: this project runs without code review; a finished task lands from 03. | - |
+{{/if}}
+{{else}}
+| `03-Implementation` | Being worked on (SVN branch `^/branches/<branch>` named in the header). | the executor hands back a branch revision{{#if review}} for review{{else}} and the supervisor lands it{{/if}} |
+{{#if review}}
 | `04-CodeReview` | The branch at revision `rev` is reviewed for intent, correctness, scope and {{#if analyst}}data {{/if}}impact. | the reviewer approves, or it goes back to 03 |
+{{else}}
+| `04-CodeReview` | Not used: this project runs without code review; a finished task lands from 03. | - |
+{{/if}}
 {{/if}}
 | `05-UserReview` | Waiting for the user: a decision, an answer, or a check of the result. Optional. | the user answered |
 {{#if deploy_prod}}
@@ -29,13 +37,13 @@ break them. Task files change {{#if git}}in a checkout of `{{main}}`{{else}}in t
 {{#if deploy_test}}
 | `06-Deploy` | Merged; waiting for deployment to the test server and the check there. | the check passed |
 {{else}}
-| `06-Deploy` | Merged; not used in this project (nothing is deployed): tasks go from 04 or 05 straight to 07. | - |
+| `06-Deploy` | Merged; not used in this project (nothing is deployed): tasks go from {{land_from}} or 05 straight to 07. | - |
 {{/if}}
 {{/if}}
 | `07-Done` | Finished and verified. | - |
 | `08-Dropped` | Rejected, duplicate or obsolete; the reason is in the log. | - |
 
-A task can go back (e.g. 04 to 03 on requested changes{{#if has_deploy}}, 06 to 03 if {{deploy_where}} shows a problem{{/if}}). A `research`
+A task can go back (e.g. {{#if review}}04 to 03 on requested changes{{else}}05 to 03 for a fix round{{/if}}{{#if has_deploy}}, 06 to 03 if {{deploy_where}} shows a problem{{/if}}). A `research`
 task has its own path: it moves into 03 without a branch and from 03 straight to 07 (with its agent token
 counts), and never uses 04 or 06 (`AI/Methodology.md`, "How tasks move"). A task that is
 blocked stays in its folder and names the blocker in `blocked_by`. {{#if git}}Every state folder holds a `.gitkeep`, because git does not track empty folders.{{else}}Empty state folders are versioned in SVN as they are (the `.gitkeep` files are harmless).{{/if}}
@@ -161,13 +169,21 @@ tb set T012 priority=high blocked_by=T010 plan=AI/Plans/2610-01-Export.md
 tb move T012 ready
 tb move T012 3 --branch t012-export
 {{#if git}}
+{{#if review}}
 tb move T012 codereview --pr 56
 tb move T012 deploy --reason "merged PR #56 into {{main}}, reviewer approved"
 {{else}}
+tb move T012 deploy --pr 56 --reason "merged PR #56 into {{main}}"
+{{/if}}
+{{else}}
+{{#if review}}
 tb move T012 codereview --rev 56
 tb move T012 deploy --reason "merged into trunk r57, reviewer approved"
+{{else}}
+tb move T012 deploy --rev 56 --reason "merged into trunk r57"
 {{/if}}
-tb move T012 done --tokens "executor 140k, reviewer 50k (estimate ~150k)"
+{{/if}}
+tb move T012 done --tokens "executor 140k{{#if review}}, reviewer 50k{{/if}} (estimate ~150k)"
 tb log T012 "{{deploy_check}} passed: export matches the sample"
 ```
 

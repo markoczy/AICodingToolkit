@@ -67,8 +67,8 @@ Guarantees of every write command:
   `type_rules` in `board.json`, below: a `research` task needs no branch, skips 04 and 06 and always needs
   `--tokens` at Done) and moves versioned files with `git mv` (`git ls-files --error-unmatch`; the rename is
   staged) or `svn mv` (`svn info`; history follows the file), a plain rename otherwise. Into 04-CodeReview it
-  needs `branch` and the review field (`tb move T012 codereview --pr 77` / `--rev 12`); landing from 04/05 into
-  06/07 needs a `--reason` (e.g. 'merged PR #77 into master, reviewer approved' / 'merged into trunk r57,
+  needs `branch` and the review field (`tb move T012 codereview --pr 77` / `--rev 12`); landing from 04/05 (or from 03, for a type whose
+  `type_rules` allow it) into 06/07 needs a `--reason` (e.g. 'merged PR #77 into master, reviewer approved' / 'merged into trunk r57,
   reviewer approved'), Done after a review needs `--tokens`; into 05-UserReview it needs an open question for the
   user, which `--ask "<question>"` (with `--to <person>` to address it) adds with the move. A task in 03 or 04
   takes no question for the user (`ask --for user` and `--to` are refused there, a task with one can't move into
@@ -126,6 +126,19 @@ field for 04-CodeReview, a reason for landing) are unchanged. `tb show` lists th
 type. An unknown type or key, an unknown state, or a `refuse` entry that is also an allowed move is a config
 error. The built-in fallback (used only when `board.json` has no `type_rules` key; `{}` means no overrides) is
 the `research` entry shipped here: research tasks have no branch, review or deploy.
+
+A project built without code review carries one more entry per other type, which takes 04-CodeReview out of the
+type's path and lets a task land from 03 (give the review field with the landing move, e.g. `tb move T012 done
+--pr 77 --reason ... --tokens ...`). The web board leaves out the column of a state that no type can move into
+while it holds no task. A type added to `types` later needs the same entry:
+
+```json
+"feature": {
+  "moves": {"03-Implementation": ["01-Refinement", "02-Ready", "05-UserReview", "06-Deploy", "07-Done", "08-Dropped"],
+            "05-UserReview": ["01-Refinement", "02-Ready", "03-Implementation", "06-Deploy", "07-Done", "08-Dropped"]},
+  "refuse": {"03-Implementation": ["04-CodeReview"], "05-UserReview": ["04-CodeReview"]}
+}
+```
 
 ```json
 "type_rules": {

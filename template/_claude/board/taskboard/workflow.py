@@ -90,6 +90,17 @@ def allowed_moves(task_type: str | None, state: str, rules: dict | None = None) 
     return type_rules(task_type, rules).get("moves", {}).get(state, ALLOWED[state])
 
 
+def unused_states(types: list[str], rules: dict | None = None) -> set[str]:
+    """
+    The states no task type can move into under `rules`, e.g. 04-CodeReview on a board whose every type skips the
+    code review. The web board leaves their columns out while they are empty.
+    """
+    if not types:
+        return set()
+    reachable = {dst for task_type in types for src in STATES for dst in allowed_moves(task_type, src, rules)}
+    return set(STATES) - reachable - {C}
+
+
 def move_problems(task: dict, src: str, dst: str, reason: str | None, tokens: str | None,
                   type_rules_config: dict | None = None, review: ReviewField | None = None) -> list[str]:
     """
@@ -137,7 +148,7 @@ def move_problems(task: dict, src: str, dst: str, reason: str | None, tokens: st
     if dst == UR and not open_user:
         problems.append("05-UserReview means waiting for the user: ask the user a question first (`ask`), or "
                         "with the move (--ask \"<question>\")")
-    if dst in (DEP, DONE) and src in (CR, UR) and header.get(review.name) and not reason:
+    if dst in (DEP, DONE) and src in (IMPL, CR, UR) and header.get(review.name) and not reason:
         problems.append(f"say how the change landed (--reason, e.g. '{review.landing_example}')")
     if dst == DONE:
         if open_q:

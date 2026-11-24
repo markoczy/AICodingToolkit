@@ -79,6 +79,17 @@
       "example": {"git": "production", "svn": "test"}
     },
     {
+      "id": "quality",
+      "prompt": "How much quality assurance does the project need? (a preset; it sets the defaults of the two advanced settings `testing` and `review`, which can also be chosen one by one)",
+      "type": "choice",
+      "options": [
+        {"value": "thorough", "label": "Thorough: every change is proven by tests and a reviewer agent checks every task before it lands (for projects where quality matters; costs the most tokens)"},
+        {"value": "balanced", "label": "Balanced: tests for the logic and for bug fixes, not for wiring and layout; a reviewer agent still checks every task"},
+        {"value": "simple", "label": "Simple: a few tests where a mistake would be costly, no reviewer agent; a finished task lands at once and most tokens go into the implementation"}
+      ],
+      "default": "thorough"
+    },
+    {
       "id": "task_types",
       "prompt": "Task types (comma separated; keep research and ops, they have their own flow and meaning)",
       "type": "list",
@@ -118,6 +129,26 @@
       "type": "text",
       "default": "host names, IP addresses, credentials, customer data and private file names",
       "example": {"git": "host names, IP addresses, trading-course or methodology names, private file names (P__*, PRIVATE_*) and credentials", "svn": "host names, credentials, passwords and customer files"}
+    },
+    {
+      "id": "testing",
+      "prompt": "How much the executors test (written into AI/Testing.md, which the agents read): extensive = every behavior change has a test; medium = the logic and bug fixes; low = only where a mistake would be costly or silent; off = no new tests. The default follows the quality preset",
+      "type": "choice",
+      "options": [
+        {"value": "extensive", "label": "Extensive: every behavior change has a test, every bug fix a regression test"},
+        {"value": "medium", "label": "Medium: tests for logic and bug fixes; wiring, configuration and layout are verified by running them"},
+        {"value": "low", "label": "Low: a few tests where a mistake would be costly or silent; everything else is verified by running it"},
+        {"value": "off", "label": "Off: no new tests; the executor runs what it built once and existing tests keep passing"}
+      ],
+      "default": {"by": "quality", "values": {"thorough": "extensive", "balanced": "medium", "simple": "low"}},
+      "advanced": true
+    },
+    {
+      "id": "review",
+      "prompt": "Does a reviewer agent check every task before it lands (the 04-CodeReview state)? Without it the supervisor lands a finished task at once and asks the user only when something is open. The default follows the quality preset (off for simple)",
+      "type": "bool",
+      "default": {"by": "quality", "values": {"thorough": true, "balanced": true, "simple": false}},
+      "advanced": true
     },
     {
       "id": "compact_window",

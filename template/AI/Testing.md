@@ -1,0 +1,61 @@
+# Testing manifesto
+
+How much this project tests. Binding for the executors{{#if review}} and the reviewer{{/if}}. Where the tests live and how to run
+them is in [Context.md](Context.md) ("Testing").
+
+Level: **{{testing}}** (one of extensive, medium, low, off; chosen when the harness was built, `SETUP.md` says how
+to change it). A task file that asks for more or less in its Acceptance wins for that task.
+
+{{#if tests_extensive}}
+## Extensive: every change is proven by a test
+
+- Untested new functionality is not acceptable: every behavior change has a test, every bug fix a regression
+  test.
+- A test exercises the changed code path: it fails without the change (a test that passes on {{main_ref}} too
+  proves nothing).
+- A change that alters outputs or stored data is proven: a parity test against the old implementation when the
+  behavior stays identical, or a test of the deliberate difference.
+- Run the full suite before handing back; everything must pass.
+{{/if}}
+{{#if tests_medium}}
+## Medium: test the logic, run the rest
+
+- Every bug fix has a regression test.
+- New or changed logic has tests: calculations, parsing, state changes, data transformations, anything with
+  branches or edge cases. Cover the main path and the edge cases likely to break, one test per behavior.
+- No tests for glue: wiring, configuration, layout, texts, logging, thin wrappers around a library. Run those
+  once and say what you saw.
+- A test exercises the changed code path: it fails without the change.
+- A change that alters outputs or stored data is proven by a test (parity with the old implementation, or the
+  deliberate difference).
+- Run the full suite before handing back; everything must pass.
+{{/if}}
+{{#if tests_low}}
+## Low: test only what would hurt
+
+- Write a test only where a mistake would be costly or would go unnoticed: a core calculation, data that is
+  stored or migrated, a bug that came back before. A handful of tests per task at most; none is a valid number.
+- Everything else is verified by running it once (below).
+- A change that alters outputs or stored data: compare old and new on one example and report the difference.
+- Existing tests keep passing: run the suite once before handing back, update a test your change breaks on
+  purpose, delete a test whose behavior is gone.
+{{/if}}
+{{#if tests_off}}
+## Off: no new tests
+
+- Don't write tests; the tokens go into the implementation.
+- Verify by running what you built once (below).
+- A change that alters outputs or stored data: compare old and new on one example and report the difference.
+- Tests that exist keep passing: run them once before handing back, update a test your change breaks on purpose,
+  delete a test whose behavior is gone. Don't add to them.
+{{/if}}
+
+## At every level
+
+- Evidence in the hand-back: the test result, and for anything no test covers, what you ran (the command, the
+  page, the function on a real example) and what you saw. "It should work" is not a result.
+- No live network calls and no dependency on real production data in tests.
+{{#if review}}
+- The reviewer judges tests against this level: a missing test the level requires is a finding; a test the level
+  does not require is not asked for.
+{{/if}}
