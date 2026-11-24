@@ -12,7 +12,7 @@ from datetime import date
 
 import pytest
 
-from taskboard import cli, watch, workflow
+from taskboard import cli, textedit, watch, workflow
 from taskboard.config import BoardConfigError, load_board_config, validate_board_config
 from taskboard.model import STATES, check_tasks, load_tasks, parse_task
 
@@ -527,8 +527,7 @@ class TestMove:
         task_id = ready_task(repo, task_type="research")
         tb(repo, "move", task_id, "ready")
         tb(repo, "move", task_id, "3")
-        tb(repo, "ask", task_id, "--for", "user", "Does the result look right?")
-        assert tb(repo, "move", task_id, "userreview") == 0
+        assert tb(repo, "move", task_id, "userreview", "--ask", "Does the result look right?") == 0
         tb(repo, "answer", task_id, "Q1", "yes", "--answered-by", "user")
         assert tb(repo, "move", task_id, "3", "--reason", "more work") == 0
         assert tb(repo, "move", task_id, "ready") == 1
@@ -538,8 +537,7 @@ class TestMove:
         task_id = ready_task(repo, task_type="research")
         tb(repo, "move", task_id, "ready")
         tb(repo, "move", task_id, "3")
-        tb(repo, "ask", task_id, "--for", "user", "Does the result look right?")
-        tb(repo, "move", task_id, "userreview")
+        tb(repo, "move", task_id, "userreview", "--ask", "Does the result look right?")
         tb(repo, "answer", task_id, "Q1", "yes", "--answered-by", "user")
         return task_id
 
@@ -595,15 +593,73 @@ class TestMove:
         assert ("[forced past: the Problem section is empty; the Approach section is empty; "
                 "the Acceptance section is empty]") in log(repo)[-1]
 
-    def test_user_review_waits_on_the_user(self, repo):
+    def test_user_review_waits_on_the_user(self, repo, capsys):
         task_id = ready_task(repo)
         tb(repo, "move", task_id, "ready")
         tb(repo, "move", task_id, "3", "--branch", "b")
-        tb(repo, "ask", task_id, "--for", "user", "Does the result look right?")
-        assert tb(repo, "move", task_id, "userreview") == 0
-        assert task(repo)["header"]["waiting_on"] == "user"
+        capsys.readouterr()
+        assert tb(repo, "move", task_id, "userreview") == 1  # nothing to wait for yet
+        assert '--ask "<question>"' in capsys.readouterr().err
+        assert tb(repo, "move", task_id, "userreview", "--ask", "Does the result look right?") == 0
+        out = capsys.readouterr().out
+        assert f"{task_id}: 03-Implementation → 05-UserReview" in out and "Q1 asked (for user)." in out
+        now = task(repo)
+        assert now["state"] == "05-UserReview" and now["header"]["waiting_on"] == "user"
+        assert [(q["id"], q["status"], q["for"], q["text"]) for q in now["questions"]] == [
+            ("Q1", "open", "user", "Does the result look right?")]
         tb(repo, "answer", task_id, "Q1", "yes", "--answered-by", "user")
         assert task(repo)["header"]["waiting_on"] is None
+
+    @pytest.mark.parametrize("state", ["03-Implementation", "04-CodeReview"])
+    def test_no_question_for_the_user_while_an_agent_works(self, repo, capsys, state):
+        task_id = ready_task(repo)
+        tb(repo, "move", task_id, "ready")
+        tb(repo, "move", task_id, "3", "--branch", "b")
+        if state == "04-CodeReview":
+            tb(repo, "move", task_id, "codereview", "--pr", "7")
+        before = task(repo)
+        capsys.readouterr()
+        assert tb(repo, "ask", task_id, "--for", "user", "Which one?") == 1
+        err = capsys.readouterr().err
+        assert f"{task_id} is in {state}" in err and f'tb move {task_id} userreview --ask "<question>"' in err
+        assert task(repo)["header"]["waiting_on"] == before["header"]["waiting_on"] and not task(repo)["questions"]
+        assert tb(repo, "set", task_id, "waiting_on=user") == 1  # no question for the user: inconsistent
+        assert task(repo)["header"]["waiting_on"] == before["header"]["waiting_on"]
+        # A question for another role is no input from the user: allowed as before.
+        assert tb(repo, "ask", task_id, "--for", "supervisor", "Which file?") == 0
+        tb(repo, "answer", task_id, "Q1", "this one", "--no-decision", "--answered-by", "supervisor")
+        assert tb(repo, "move", task_id, "userreview", "--ask", "Which one?") == 0
+        now = task(repo)
+        assert now["state"] == "05-UserReview" and now["header"]["waiting_on"] == "user"
+        assert now["questions"][-1]["id"] == "Q2" and now["questions"][-1]["for"] == "user"
+        assert tb(repo, "check") == 0
+
+    def test_ask_with_a_move_belongs_to_user_review(self, repo, capsys):
+        task_id = ready_task(repo)
+        capsys.readouterr()
+        assert tb(repo, "move", task_id, "ready", "--ask", "Which one?") == 1
+        assert "--ask adds a question for the user and belongs to a move into 05-UserReview" in capsys.readouterr().err
+        assert tb(repo, "move", task_id, "ready", "--to", "Alex") == 1
+        assert "--to names the person a question of --ask is for" in capsys.readouterr().err
+        assert task(repo)["state"] == "01-Refinement" and not task(repo)["questions"]
+
+    def test_a_task_waiting_on_the_user_under_review_is_flagged_and_moves_out(self, repo, capsys):
+        """A file from before the rule (or edited by hand): `tb check` names it, review can't start with it, and
+        the plain move to 05-UserReview repairs it."""
+        task_id = ready_task(repo)
+        tb(repo, "move", task_id, "ready")
+        tb(repo, "move", task_id, "3", "--branch", "b")
+        path = task_file(repo, task_id)
+        text, _ = textedit.ask_question(path.read_text(encoding="utf-8"), "user", "Which one?", "2026-11-01",
+                                        "supervisor")
+        path.write_bytes(text.encode("utf-8"))
+        capsys.readouterr()
+        assert tb(repo, "check") == 1
+        assert "a task in 03-Implementation can't wait on the user" in "".join(capsys.readouterr())
+        assert tb(repo, "move", task_id, "codereview", "--pr", "7") == 1
+        assert "a task under review can't wait on the user" in capsys.readouterr().err
+        assert tb(repo, "move", task_id, "userreview") == 0
+        assert tb(repo, "check") == 0
 
     def test_drop_closes_open_questions_and_waiting_on(self, repo, capsys):
         tb(repo, "new", "--title", "x", "--type", "bug", "--priority", "low", "--state", "01")

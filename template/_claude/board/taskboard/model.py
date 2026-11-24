@@ -416,6 +416,10 @@ def check_tasks(board: dict, repo_root: str | None = None, schema: dict | None =
         if waiting == "user" and not open_for_user:
             flag(task, "waiting-user-no-question",
                  f"{where}: waiting_on is user but no open question is for the user")
+        if task["state"] in (STATES[3], STATES[4]) and (open_for_user or waiting == "user"):
+            flag(task, "working-waiting-user",
+                 f"{where}: a task in {task['state']} can't wait on the user (an agent works from the file and "
+                 f"the web board takes no answer there): move it to {STATES[5]}", *open_for_user)
         if task["state"] in (STATES[-2], STATES[-1]):
             open_ids = [q["id"] for q in questions if q["status"] == "open"]
             if open_ids:

@@ -69,7 +69,10 @@ Guarantees of every write command:
   staged) or `svn mv` (`svn info`; history follows the file), a plain rename otherwise. Into 04-CodeReview it
   needs `branch` and the review field (`tb move T012 codereview --pr 77` / `--rev 12`); landing from 04/05 into
   06/07 needs a `--reason` (e.g. 'merged PR #77 into master, reviewer approved' / 'merged into trunk r57,
-  reviewer approved'), Done after a review needs `--tokens`;
+  reviewer approved'), Done after a review needs `--tokens`; into 05-UserReview it needs an open question for the
+  user, which `--ask "<question>"` (with `--to <person>` to address it) adds with the move. A task in 03 or 04
+  takes no question for the user (`ask --for user` and `--to` are refused there, a task with one can't move into
+  04, `check` flags one that waits on the user): the web board takes no answer in those states;
 - it never commits; it prints a suggested commit message (`commit: tasks: ...`). The exceptions are `tb done`
   (the supervisor's own commit of the task files at the end of a wake) and the web board of a coordinator
   checkout that opted in (Board commits).

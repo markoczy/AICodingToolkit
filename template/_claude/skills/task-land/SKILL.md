@@ -55,9 +55,10 @@ description: Act on a reviewer's verdict and land a task - {{#if git}}merge an a
 {{/if}}
 
 **`needs decision`**
-1. `tb ask <id> --for user "<the judgment call> (a) ... (recommended: the reviewer's and your view) (b) ..."`.
-2. `tb move <id> userreview` (required: no task waits on the user in 03/04).
-3. On the answer: record it (`tb answer ... --via chat` if it came in chat), then continue as `approve` or
+1. `tb move <id> userreview --ask "<the judgment call> (a) ... (recommended: the reviewer's and your view)
+   (b) ..."`{{#if multiuser}} (`--to <dev>` for a dev-owned task){{/if}}: the question goes with the move, because no task waits on the
+   user in 03/04 (`tb ask --for user` is refused there).
+2. On the answer: record it (`tb answer ... --via chat` if it came in chat), then continue as `approve` or
    `changes needed`.
 {{#if has_deploy}}
 

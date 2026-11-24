@@ -100,6 +100,10 @@ Rules (checked by `tb check`):
   `(answered <date>, <who>, for <role>): ... → answer`, where `<who>` is a person from `people` in
   `.claude/board/board.json` ({{user}}{{#if multiuser}}, {{dev}}, ...{{/if}}) or a role.
 - `waiting_on: user` if and only if at least one open question is for the user.
+- A task in `03-Implementation` or `04-CodeReview` has no open question for the user and never waits on the user
+  (an agent works from the file there, and the web board takes no answer): the question moves the task to
+  `05-UserReview` (`tb move <id> userreview --ask "<question>"`); `tb ask --for user` is refused there and
+  `tb check` flags it.
 - A task in `07-Done` or `08-Dropped` has no open question and `waiting_on: null` (`tb check` flags it otherwise);
   `tb move <id> dropped` answers every open question "obsolete: task dropped (<reason>)" (no Decisions line).
 {{#if strict}}
@@ -141,6 +145,7 @@ tb me {{user}}                             # once per checkout: who works here (
 tb set T012 owner={{dev}} --decided-by {{user}}   # transfer: header + Decisions + Log{{#if strict}}, by the current owner{{else}}, by anyone{{/if}}
 {{/if}}
 tb ask T012 --for user "Which format should the export use? (a) CSV (recommended) (b) JSON"
+tb move T012 userreview --ask "Does the export look right?"   # from 03/04: the question goes with the move
 {{#if multiuser}}
 tb ask T012 --to {{dev}} "Which format?"       # = --for user, text "@{{dev}}: Which format?"
 {{/if}}

@@ -143,13 +143,15 @@ When nothing is actionable: tell the user in one line what is waiting on whom, a
 - Move a non-trivial task to 02/03 only with an approved plan linked and no open question; to 03 only with the
   start approval recorded.
 - No new input while an agent works on a task: a decision for the user that comes up in 03/04 moves the task to
-  05-UserReview (after the running agent finished); never leave a task in 03/04 waiting on the user.
+  05-UserReview with its question (after the running agent finished): `tb move <id> userreview --ask
+  "<question>"`. A task in 03/04 never waits on the user (`tb ask --for user` is refused there).
 {{#if multiuser}}
 {{#if strict}}
 - **Coordinators** (other devs' sessions, `coordinator` skill) edit task files too: update before `tb` writes,
   {{commit_push}} right after. A task's owner is its `owner` header field (`null` = the user); it changes only
   with `tb set <id> owner=<new> --decided-by <current owner>`. Decisions on a dev-owned task go to that dev:
-  `tb ask <id> --to <dev> "..."`, and tell the user who must answer.
+  `tb ask <id> --to <dev> "..."` (from 03/04: `tb move <id> userreview --ask "..." --to <dev>`), and tell the
+  user who must answer.
 - **Any dev may answer any open question**; it is recorded under their name (`--answered-by <name>`, mandatory;
   so is `--decided-by` on `tb decide`).
 {{else}}
@@ -157,8 +159,8 @@ When nothing is actionable: tell the user in one line what is waiting on whom, a
   {{commit_push}} right after. A task's owner is its `owner` header field (`null` = the user; `tb show`,
   `tb board --owner <name>`); anyone may change it with `tb set <id> owner=<new> --decided-by <who>`. The owner
   is the creator and the addressee, with no special rights. Decisions on a dev-owned task (a `needs decision`
-  verdict, a 05 check) go to that dev: `tb ask <id> --to <dev> "..."` (= `--for user "@<dev>: ..."`), and tell
-  the user who must answer.
+  verdict, a 05 check) go to that dev: `tb ask <id> --to <dev> "..."` (= `--for user "@<dev>: ..."`; from
+  03/04: `tb move <id> userreview --ask "..." --to <dev>`), and tell the user who must answer.
 - **Any dev may answer any open question**, in chat, on their board or on yours; it is recorded under their
   name (`--answered-by <name>`; the board's "Answering as"). An answer stands until a later decision overrules it.
 {{/if}}

@@ -44,6 +44,18 @@ TYPE_RULE_KEYS = {"moves", "refuse", "no_branch", "tokens_from"}
 BACKWARD = {(R, C), (RD, R), (IMPL, R), (IMPL, RD), (CR, IMPL), (DEP, IMPL), (UR, R), (UR, RD), (UR, IMPL),
             (DROP, C), (DROP, R)}
 
+# An agent works from the task file in these states: no question for the user there (the web board takes no answer
+# either). A decision for the user moves the task to 05-UserReview together with its question (`move --ask`).
+WORKING = (IMPL, CR)
+
+
+def user_input_refusal(task_id: str, state: str) -> str:
+    """Why a task in a WORKING state takes no question for the user, and the command that does it instead."""
+    return (f"{task_id} is in {state}: an agent works from the file there, so it takes no question for the user "
+            f"(and the web board no answer). Let the agent finish, then move the task to 05-UserReview with the "
+            f"question: tb move {task_id} userreview --ask \"<question>\"")
+
+
 # waiting_on after a move into a state (None = nobody); an open question for the user always wins.
 WAITING_ON = {
     C: None,
@@ -119,8 +131,12 @@ def move_problems(task: dict, src: str, dst: str, reason: str | None, tokens: st
         problems.append("no branch (--branch)")
     if dst == CR and not header.get(review.name):
         problems.append(review.missing)
+    if dst == CR and open_user:
+        problems.append(f"open question(s) for the user {', '.join(open_user)}: a task under review can't wait on "
+                        "the user; answer them first or move it to 05-UserReview")
     if dst == UR and not open_user:
-        problems.append("05-UserReview means waiting for the user: ask the user a question first (`ask`)")
+        problems.append("05-UserReview means waiting for the user: ask the user a question first (`ask`), or "
+                        "with the move (--ask \"<question>\")")
     if dst in (DEP, DONE) and src in (CR, UR) and header.get(review.name) and not reason:
         problems.append(f"say how the change landed (--reason, e.g. '{review.landing_example}')")
     if dst == DONE:

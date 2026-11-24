@@ -114,6 +114,15 @@ Something.
 """
 
 
+BUSY_PROBLEM = "03-Implementation/T002-busy.md: a task in 03-Implementation can't wait on the user"
+
+
+def without_busy(problems: list[str]) -> list[str]:
+    """The check's problems without the one of the `root` fixture's T002: a task with a question for the user
+    in 03-Implementation, kept to show that the page takes no input there."""
+    return [p for p in problems if not p.startswith(BUSY_PROBLEM)]
+
+
 def problems_of(text: str) -> list[str]:
     return check_tasks({"states": STATES, "tasks": [parse_task(text, "01-Refinement", "T001-a.md", "x")],
                         "errors": []})
@@ -588,6 +597,10 @@ class TestApp:
         html = client.get("/task/public/03-Implementation/T002-busy.md").get_data(as_text=True)
         assert "Add note" not in html
 
+    def test_check_flags_a_task_that_waits_on_the_user_where_the_page_takes_no_answer(self, root):
+        flagged = [p for p in check_tasks(load_tasks(str(root))) if p.startswith(BUSY_PROBLEM)]
+        assert len(flagged) == 1 and flagged[0].endswith("move it to 05-UserReview")
+
     def test_answer_and_note_are_written(self, client, root):
         fields = form_fields(client.get(TASK_URL).get_data(as_text=True))
         response = client.post(TASK_URL + "/answer", data={**fields, "question": "Q2", "answer": "the second"})
@@ -602,7 +615,7 @@ class TestApp:
         fields = form_fields(client.get(TASK_URL).get_data(as_text=True))
         assert client.post(TASK_URL + "/note", data={**fields, "note": "thanks"}).status_code == 302
         assert "user (board): thanks" in path.read_text(encoding="utf-8")
-        assert check_tasks(load_tasks(str(root))) == []
+        assert without_busy(check_tasks(load_tasks(str(root)))) == []
 
     def test_stale_hash_keeps_the_typed_text(self, client, root):
         fields = form_fields(client.get(TASK_URL).get_data(as_text=True))
@@ -864,7 +877,7 @@ class TestOptionAnswers:
                f"is quick)\n  (b) approve, start later (c) drop it → {answer}\n" in text
         assert f"- 2026-10-08, user: Q2 → {answer}\n" in text
         assert text.endswith("- 2026-10-08 user (board): answered Q2.\n")
-        assert check_tasks(load_tasks(str(path.parent.parent))) == []
+        assert without_busy(check_tasks(load_tasks(str(path.parent.parent)))) == []
 
     def test_option_without_a_comment_and_the_recommended_one(self, client, path):
         fields = form_fields(client.get(TASK_URL).get_data(as_text=True))
@@ -925,8 +938,9 @@ class TestBoardAnswerer:
         assert "- 2026-10-08, Robin: Q2 → the second\n" in text
         assert text.endswith("- 2026-10-08 Robin (board): answered Q2.\n")
         assert "Set-Cookie" not in response.headers
-        assert check_tasks(load_tasks(str(root)), schema={"types": ["bug"], "roles": ["user", "supervisor"],
-                                                          "people": PEOPLE}) == []
+        assert without_busy(check_tasks(load_tasks(str(root)), schema={"types": ["bug"],
+                                                                       "roles": ["user", "supervisor"],
+                                                                       "people": PEOPLE})) == []
 
     def test_answer_to_a_supervisor_question(self, root, monkeypatch):
         client = people_app(root, monkeypatch, me="Owens")

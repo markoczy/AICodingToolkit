@@ -163,9 +163,10 @@ brief: name the file instead, so the next agent reads it. Note the agent's {{wor
 - **Executor, plan written:** move the file from `AI/Temp/plans/` to `AI/Plans/`{{#if svn}} (`mv`, then `svn add`){{/if}},
   `tb set <id> plan=<path> waiting_on=supervisor`; `tb log <id> "plan written; tokens <n>k"`; commit; continue
   in `task-refine` (step 5).
-- **Executor stopped with a question:** `tb ask <id> --for user|supervisor "<question, options (a)/(b)/..., its
-  recommendation>"`; a question for the user moves the task to 05-UserReview (`tb move <id> userreview`: no new
-  input while it is in 03/04); if it needs a redesign, `tb move <id> refinement --reason "<design question>"`.
+- **Executor stopped with a question:** for the supervisor, `tb ask <id> --for supervisor "<question>"`; for the
+  user, the question moves the task to 05-UserReview in one call: `tb move <id> userreview --ask "<question,
+  options (a)/(b)/..., its recommendation>"` (no new input while it is in 03/04: `tb ask --for user` is refused
+  there); if it needs a redesign, `tb move <id> refinement --reason "<design question>"`.
 - **Reviewer:** `tb log <id> "review {{#if git}}PR #<n> @<sha7>{{else}}r<rev>{{/if}}: <verdict>; <top findings>; tokens <n>k"`, then the
   `task-land` skill.
 - **{{#if analyst}}Analyst / researcher{{else}}Researcher{{/if}}:** `tb log <id> "{{#if analyst}}analysis|{{/if}}research: <answer in one or two lines>; tokens <n>k"`;

@@ -356,6 +356,21 @@ def cmd_move(config: dict, args) -> int:
     text, task = read_task(source, src, name)
     task_id = task["header"].get("id")
     review = review_field(config)
+    original_text = text
+    asked = None
+    if args.to is not None and args.ask is None:
+        raise CliError("--to names the person a question of --ask is for; it needs --ask")
+    if args.ask is not None:  # the question for the user that the move into 05-UserReview is about
+        if dst != workflow.UR:
+            raise CliError(f"--ask adds a question for the user and belongs to a move into {workflow.UR}; use "
+                           f"`tb ask` for a question in {dst}")
+        question = args.ask
+        if args.to is not None:
+            if args.to not in config.get("people", []):
+                raise CliError(f"--to must be a person in board.json people "
+                               f"({', '.join(config.get('people', [])) or 'none configured'}), got {args.to!r}")
+            question = textedit.addressed(args.to, question)
+        text, asked = textedit.ask_question(text, "user", question, today(), args.by)
 
     fields: dict = {}
     if args.branch is not None:
@@ -380,7 +395,6 @@ def cmd_move(config: dict, args) -> int:
     if args.force and problems and not args.reason:
         raise CliError("--force needs a --reason")
 
-    original_text = text
     closed: list[str] = []
     if dst == workflow.DROP:
         text, closed = close_open_questions(config, text, args.reason, args.by)
@@ -422,7 +436,8 @@ def cmd_move(config: dict, args) -> int:
     after = [p for p in check_tasks(load_tasks(source["root_path"]), config["repo_root_path"], schema_of(config),
                                     source["prefix"], all_ids(config))
              if p.startswith(f"{dst}/{name}:")]
-    return report_edit(config, source, dst, name, f"{task_id}: {src} → {dst} ({how}).",
+    return report_edit(config, source, dst, name,
+                       f"{task_id}: {src} → {dst} ({how})." + (f" {asked} asked (for user)." if asked else ""),
                        f"{task_id} {src} → {dst}", after)
 
 
@@ -486,6 +501,8 @@ def cmd_ask(config: dict, args) -> int:
     source, state, name = locate(config, task_id)
     if state in (workflow.DONE, workflow.DROP):
         raise CliError(f"{task_id} is in {state}; reopen it first or create a new task.")
+    if args.for_role == "user" and state in workflow.WORKING:
+        raise CliError(workflow.user_input_refusal(task_id, state))
     problems = apply_edit(source, state, name, None, edit, config["main_branch"], schema_of(config),
                           config["repo_root_path"], vcs=vcs_of(config))
     return report_edit(config, source, state, name, f"{task_id}: {asked['id']} asked (for {args.for_role}).",
@@ -971,6 +988,10 @@ def build_parser() -> argparse.ArgumentParser:
                                 "04-CodeReview)")
     p.add_argument("--rev", help="svn boards: set the branch revision handed to review (needed for 04-CodeReview)")
     p.add_argument("--tokens", help="agent token counts, logged at 07-Done")
+    p.add_argument("--ask", metavar="QUESTION", help="into 05-UserReview: add this open question for the user "
+                                                     "with the move (the way to ask the user about a task in "
+                                                     "03-Implementation or 04-CodeReview)")
+    p.add_argument("--to", help="with --ask: a person (board.json people); the question is prefixed '@<name>: '")
     p.add_argument("--force", action="store_true", help="move despite failed preconditions (logged)")
     by(p)
     p.set_defaults(func=cmd_move)
@@ -981,7 +1002,8 @@ def build_parser() -> argparse.ArgumentParser:
     by(p)
     p.set_defaults(func=cmd_log)
 
-    p = sub.add_parser("ask", help="add an open question (next Q number); for the user sets waiting_on user")
+    p = sub.add_parser("ask", help="add an open question (next Q number); for the user sets waiting_on user "
+                                   "(refused in 03-Implementation and 04-CodeReview: move ... userreview --ask)")
     p.add_argument("id")
     who = p.add_mutually_exclusive_group(required=True)
     who.add_argument("--for", dest="for_role", help="the role that must answer: user, supervisor, ...")

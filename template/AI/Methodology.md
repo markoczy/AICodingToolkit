@@ -241,8 +241,11 @@ commits{{#if git}} and pushes{{/if}} in one call, so handling an answer takes fe
 An open question for the user always makes `waiting_on: user`. **No new input while an agent works on a task:**
 a task in 03-Implementation or 04-CodeReview gets no question for the user and no new information, so the
 implementation and its review see the same state. When a decision for the user comes up there (a `needs decision`
-verdict, a question an executor raises), let the running agent finish, ask the question and move the task to
-05-UserReview, where the user answers it (also on the web board). After the answer it goes back to 03 for a fix
+verdict, a question an executor raises), let the running agent finish and move the task to 05-UserReview together
+with the question (`tb move <id> userreview --ask "<question>"`), where the user answers it (also on the web
+board, which takes no answer in 03 and 04). `tb` enforces this: `tb ask --for user` is refused in 03 and 04, a
+task with an open user question can't move into 04, and `tb check` flags a task in 03 or 04 that waits on the
+user. After the answer it goes back to 03 for a fix
 round, to 06 if it already landed, or on as the answer says. A blocked task stays where it is and names the
 blocker in `blocked_by`. A task with nothing to deploy (docs, tooling) moves from 04 (or 05) straight to 07. A
 research task skips 04 and 06 and moves from 03 straight to 07 (see "How tasks move").
@@ -283,8 +286,8 @@ Preconditions the CLI checks:
 {{else}}
 - **into 04-CodeReview:** a branch and the branch revision handed to review (`--rev`).
 {{/if}}
-- **into 05-UserReview:** an open question for the user (ask it first: "Does the result look right?"). This is
-  also where a decision that came up in 03/04 goes (see above).
+- **into 05-UserReview:** an open question for the user ("Does the result look right?"), asked before or with
+  the move (`--ask "<question>"`). This is also where a decision that came up in 03/04 goes (see above).
 - **into 06-Deploy / 07-Done from review:** a reason saying how it landed ("{{landed_reason}}").
 - **into 07-Done:** no open question; a task with a reviewed {{review_noun}} logs its agent token counts
   (`--tokens`; a research task always does).
@@ -479,7 +482,8 @@ start approval).
      into {{main}}, reviewer approved"` (or straight to 07 when there is nothing to deploy).
    - `changes needed` -> `tb move <id> 03 --reason "review: <short findings>"`; send the findings to the
      executor (or executor-light) as a fix list on the same branch and PR; review again.
-   - `needs decision` -> ask the user (`tb ask <id> --for user ...`), move to 05; continue on the answer.
+   - `needs decision` -> move to 05 with the question for the user (`tb move <id> userreview --ask ...`);
+     continue on the answer.
 {{else}}
 1. Executor hands back branch + revision -> `tb move <id> 04 --rev <n>`; start the reviewer with the task, plan
    and decisions.
@@ -488,7 +492,8 @@ start approval).
      r<n>, reviewer approved"` (or straight to 07 when there is nothing to deploy).
    - `changes needed` -> `tb move <id> 03 --reason "review: <short findings>"`; send the findings to the
      executor (or executor-light) as a fix list on the same branch; review again.
-   - `needs decision` -> ask the user (`tb ask <id> --for user ...`), move to 05; continue on the answer.
+   - `needs decision` -> move to 05 with the question for the user (`tb move <id> userreview --ask ...`);
+     continue on the answer.
 {{/if}}
 {{#if deploy_prod}}
 3. Deploy to production as `AI/Context.md` ("Build, run and deploy") and the private deployment notes describe,
