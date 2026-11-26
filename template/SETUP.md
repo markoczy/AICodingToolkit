@@ -87,6 +87,24 @@ templates and rebuild with `harness-answers.json`; to change it for this project
 next rebuild then needs a merge). The board tool and its tests are plain code: fix them here and port the fix
 back to the toolkit.
 
+### Updating to a newer toolkit version
+
+`.claude/harness.json` records the version this harness was built from and a hash of every generated file. In
+the toolkit, with no agent running in this project and the task files {{committed_pushed}}:
+
+```bash
+python build/build.py --upgrade <this checkout> [--answers <harness-answers.json>]    # the report, changes nothing
+python build/build.py --upgrade <this checkout> [--answers <harness-answers.json>] --apply
+```
+
+The report prints the toolkit's changelog since this harness's version (what changes for the agents, the steps
+to do by hand, new settings) and what happens to each file. A file nobody edited here is replaced, added or
+deleted. A file edited here stays: when the toolkit changed it as well, its new version is put into the
+{{untracked}} `AI/Temp/harness-upgrade/` to merge by hand; delete each candidate when it is merged (a later
+run lists the ones still there as pending). `AI/Context.md` and `AI/SupervisorHandover.md` are never written.
+Then do the changelog's upgrade steps, run the board's tests and commit{{#if svn}} (`svn add` and `svn rm` what the report
+lists as added and deleted){{/if}}.
+
 ### Changing how much quality assurance the project gets
 
 Two settings decide it; the `quality` answer is only a preset for their defaults (thorough: extensive tests and

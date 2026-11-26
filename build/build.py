@@ -6,6 +6,8 @@ Build a project-specific AI coding harness from the templates in `template/`.
     python build/build.py --questions              # the question schema (JSON) the setup skill asks from
     python build/build.py --example git|svn        # example answers to start from
     python build/build.py --check answers.json     # validate answers, print the derived context, build nothing
+    python build/build.py --upgrade <project> [--answers answers.json] [--apply]
+                                                   # bring a built harness to this version (a report without --apply)
 
 Standard library only, Python 3.10+.
 
@@ -32,6 +34,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -530,6 +533,146 @@ def build(answers: dict, out_dir: Path, zip_path: Path | None = None, force: boo
     return written
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# Upgrade of a built harness in a project
+
+# Read once at setup and usually deleted afterwards: never brought back, updated only where the project kept them.
+SETUP_ONLY = {"SETUP.md", "harness.gitignore", "svn-ignore.txt"}
+# Skeletons the project fills in: never written. A changed template is offered as a candidate to compare with.
+PROJECT_OWNED = {"AI/Context.md", "AI/SupervisorHandover.md"}
+CANDIDATES = "AI/Temp/harness-upgrade"   # unversioned in every project (AI/Temp/): new versions to merge by hand
+
+UPGRADE_GROUPS = [   # (key, what the report says about it)
+    ("replace", "changed in the toolkit, untouched in the project: replaced"),
+    ("add", "new in the toolkit: added"),
+    ("remove", "gone from the toolkit, untouched in the project: deleted"),
+    ("merge", f"changed in the toolkit and different in the project: the new version goes to {CANDIDATES}/<path>; "
+              "merge it by hand, then delete the candidate"),
+    ("own", f"the project's own file, its template changed: the new template goes to {CANDIDATES}/<path>; "
+            "take over what applies, then delete the candidate"),
+    ("kept", "edited in the project, unchanged in the toolkit: kept"),
+    ("orphan", "gone from the toolkit but edited in the project: kept, delete it by hand if it is not needed"),
+    ("missing", "deleted in the project: not brought back"),
+]
+
+
+def _classify(rel: str, cur: str | None, old: str | None, new: str | None, has_manifest: bool) -> str | None:
+    """
+    What an upgrade does with one file, from its hash in the project (`cur`), in the build the project came from
+    (`old`, from the manifest) and in the new build (`new`); None when there is nothing to do or to say.
+    """
+    if new is None:                                   # no longer part of the harness
+        if cur is None:
+            return None
+        return "remove" if cur == old else "orphan"
+    if cur == new:
+        return None
+    if rel in PROJECT_OWNED:
+        return "own" if cur is not None and has_manifest and old != new else None
+    if cur is None:
+        if rel in SETUP_ONLY:
+            return None
+        return "missing" if old is not None else "add"
+    if cur == old:
+        return "replace"
+    if old == new:
+        return "kept"
+    return "merge"                                    # also every differing file of a project without a manifest
+
+
+def upgrade(project: Path, answers_path: Path | None = None, apply: bool = False) -> str:
+    """
+    Bring the harness in `project` to this toolkit's version and return the report. Without `apply` nothing in the
+    project changes. The project's answers come from `answers_path` (default: its harness-answers.json).
+    """
+    if not (project / ".claude").is_dir():
+        raise BuildError(f"{project}: no .claude folder, not a project with a harness")
+    answers_path = answers_path or project / ANSWERS
+    if not answers_path.is_file():
+        raise BuildError(f"{answers_path} not found; pass the project's answers with --answers")
+    recorded = json.loads(answers_path.read_text(encoding="utf-8"))
+    manifest_path = project / MANIFEST
+    has_manifest = manifest_path.is_file()
+    old = json.loads(manifest_path.read_text(encoding="utf-8")) if has_manifest else {"version": None, "files": {}}
+    new_version = toolkit_version()
+    if old["version"] and version_key(old["version"]) > version_key(new_version):
+        raise BuildError(f"{project} was built from {old['version']}, this toolkit is the older {new_version}")
+
+    with tempfile.TemporaryDirectory() as scratch:
+        built = Path(scratch) / "new"
+        build(recorded, built)
+        new = json.loads((built / MANIFEST).read_text(encoding="utf-8"))
+        completed = json.loads((built / ANSWERS).read_text(encoding="utf-8"))
+        groups = {key: [] for key, _ in UPGRADE_GROUPS}
+        unchanged = 0
+        for rel in sorted(set(new["files"]) | set(old["files"])):
+            target = project / rel
+            cur = file_hash(target) if target.is_file() else None
+            group = _classify(rel, cur, old["files"].get(rel), new["files"].get(rel), has_manifest)
+            if group:
+                groups[group].append(rel)
+            elif cur is not None:
+                unchanged += 1
+        candidates = project / CANDIDATES
+        offered = set(groups["merge"]) | set(groups["own"])
+        pending = sorted(path.relative_to(candidates).as_posix() for path in candidates.rglob("*")
+                         if path.is_file() and path.relative_to(candidates).as_posix() not in offered) \
+            if candidates.is_dir() else []
+        if apply:
+            for rel in groups["replace"] + groups["add"]:
+                (project / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(built / rel, project / rel)
+            for rel in groups["remove"]:
+                (project / rel).unlink()
+                for folder in (project / rel).parents:
+                    if folder == project or any(folder.iterdir()):
+                        break
+                    folder.rmdir()
+            for rel in sorted(offered):
+                (candidates / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(built / rel, candidates / rel)
+            manifest_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(built / MANIFEST, manifest_path)
+            if completed != recorded:
+                answers_path.write_text(json.dumps(completed, indent=2) + "\n", encoding="utf-8")
+
+    since = old["version"]
+    lines = [f"harness upgrade of {project}: {since or 'no version (built before 1.0.0)'} -> {new_version}"
+             + ("" if apply else "   (a report: nothing was changed; --apply does it)"), ""]
+    entries = [entry for entry in changelog()
+               if version_key(entry[0]) <= version_key(new_version)
+               and (not since or version_key(entry[0]) > version_key(since))]
+    if entries:
+        lines.append("Changelog" + (f" since {since}" if since else " (every entry: the project has no version)") + ":")
+        for version, date, text in entries:
+            lines += ["", f"## {version} - {date}", "", text]
+        lines.append("")
+    added = {key: value for key, value in completed.items() if key not in recorded}
+    if added:
+        lines.append("New settings, default used (change them in the answers file and run the upgrade again):")
+        lines += [f"  {key} = {json.dumps(value)}" for key, value in added.items()]
+        lines.append("")
+    if not has_manifest:
+        lines += ["No manifest in the project: an upgrade cannot tell an edited file from an old one, so every "
+                  "file that differs is listed under merge.", ""]
+    for key, what in UPGRADE_GROUPS:
+        if groups[key]:
+            lines.append(f"{key} ({len(groups[key])}): {what}")
+            lines += [f"  {rel}" for rel in groups[key]]
+            lines.append("")
+    if pending:
+        lines.append(f"pending ({len(pending)}): candidates of an earlier upgrade still in {CANDIDATES}")
+        lines += [f"  {rel}" for rel in pending]
+        lines.append("")
+    lines.append(f"unchanged: {unchanged} files")
+    if apply:
+        lines.append(f"{MANIFEST} now records {new_version}."
+                     + (f" The answers file has the new settings." if added else ""))
+        if completed.get("vcs") == "svn" and (groups["add"] or groups["remove"]):
+            lines.append("Subversion: `svn add` the added files and `svn rm` the deleted ones before committing.")
+    return "\n".join(lines) + "\n"
+
+
 def example_answers(vcs: str) -> dict:
     answers = {}
     for question in load_questions():
@@ -554,6 +697,9 @@ def main(argv=None) -> int:
     parser.add_argument("--questions", action="store_true", help="print the question schema and exit")
     parser.add_argument("--example", choices=["git", "svn"], help="print example answers and exit")
     parser.add_argument("--check", help="validate this answers file and print the derived context")
+    parser.add_argument("--upgrade", metavar="PROJECT", help="bring the harness in this project folder to this "
+                        "toolkit's version: prints what would change and the changelog since the project's version")
+    parser.add_argument("--apply", action="store_true", help="with --upgrade: change the files")
     args = parser.parse_args(argv)
     try:
         if args.questions:
@@ -566,6 +712,9 @@ def main(argv=None) -> int:
             with open(args.check, encoding="utf-8") as handle:
                 ctx = context(json.load(handle))
             print(json.dumps({k: v for k, v in ctx.items() if k != "answers"}, indent=2, ensure_ascii=False))
+            return 0
+        if args.upgrade:
+            sys.stdout.write(upgrade(Path(args.upgrade), Path(args.answers) if args.answers else None, args.apply))
             return 0
         if not args.answers or not args.out:
             parser.error("--answers and --out are required to build")

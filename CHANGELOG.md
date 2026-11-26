@@ -7,6 +7,31 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.1.0 - 2026-11-26
+
+The toolkit can bring a running project up to date: `python build/build.py --upgrade <project>` rebuilds the
+project's harness from its answers and compares every file with the project and with the manifest of the build
+it came from. It prints the changelog since the project's version and what happens to each file; `--apply`
+replaces, adds and deletes the files the project never edited and puts the new version of an edited one into
+`AI/Temp/harness-upgrade/` for a merge by hand. `SETUP.md` ("Keeping the harness current") describes it.
+
+**For the agents**
+
+- None in daily work. The session that updates a project: run the report first, apply it only while no agent is
+  running, merge and delete the candidates in `AI/Temp/harness-upgrade/`, do the upgrade steps of every
+  changelog entry the report prints, run the board's tests, commit.
+
+**Upgrade steps**
+
+- A project built before 1.0.0 has no `.claude/harness.json`: its first upgrade lists every differing file under
+  merge. Go through them once; `--apply` writes the manifest, and later upgrades know which files were edited.
+- The upgrade needs the project's answers: keep `harness-answers.json` in the checkout or pass it with
+  `--answers`.
+
+**Settings**
+
+- None.
+
 ## 1.0.0 - 2026-11-26
 
 The first numbered version: the harness as it stands, plus the version file, this changelog and a manifest in

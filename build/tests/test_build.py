@@ -296,6 +296,163 @@ class TestVersion:
         assert build.file_hash(tmp_path / "lf.bin") != build.file_hash(tmp_path / "crlf.bin")
 
 
+class TestUpgrade:
+    """A project is a build; an older toolkit is faked through the manifest's hashes and version."""
+    SKILL = ".claude/skills/supervisor/SKILL.md"
+    AGENT = ".claude/agents/executor.md"
+    DOC = "AI/Methodology.md"
+    TOOL = ".claude/board/tb.py"
+
+    @pytest.fixture
+    def project(self, tmp_path):
+        out = tmp_path / "project"
+        build.build(build.example_answers("git"), out)
+        return out
+
+    @staticmethod
+    def manifest(project) -> dict:
+        return json.loads((project / build.MANIFEST).read_text(encoding="utf-8"))
+
+    @staticmethod
+    def set_manifest(project, **changes):
+        manifest = TestUpgrade.manifest(project)
+        for key, value in changes.items():
+            if key == "version":
+                manifest["version"] = value
+            elif value is None:
+                del manifest["files"][key]
+            else:
+                manifest["files"][key] = value
+        (project / build.MANIFEST).write_text(json.dumps(manifest), encoding="utf-8")
+
+    def old_build(self, project, rel, text="from the older toolkit\n"):
+        """`rel` as an older toolkit built it and nobody touched it since."""
+        (project / rel).write_text(text, encoding="utf-8")
+        self.set_manifest(project, **{rel: build.file_hash(project / rel)})
+
+    @staticmethod
+    def group(report: str, key: str) -> list:
+        lines = report.splitlines()
+        start = next((i for i, line in enumerate(lines) if line.startswith(f"{key} (")), None)
+        if start is None:
+            return []
+        end = next(i for i in range(start, len(lines)) if not lines[i])
+        return [line.strip() for line in lines[start + 1:end]]
+
+    def test_a_fresh_build_has_nothing_to_do(self, project):
+        report = build.upgrade(project)
+        assert not any(self.group(report, key) for key, _ in build.UPGRADE_GROUPS)
+        assert f"unchanged: {len(self.manifest(project)['files'])} files" in report
+        assert "Changelog" not in report                          # same version: no entry is newer
+
+    def test_every_case_in_the_report_and_nothing_changes_without_apply(self, project):
+        self.old_build(project, self.SKILL)                                           # replace
+        (project / self.AGENT).unlink(); self.set_manifest(project, **{self.AGENT: None})          # add
+        (project / ".claude/skills/gone").mkdir()
+        self.old_build(project, ".claude/skills/gone/SKILL.md")                       # remove
+        self.old_build(project, self.DOC); (project / self.DOC).write_text("edited too\n", encoding="utf-8")  # merge
+        (project / self.TOOL).write_text("# local fix\n", encoding="utf-8")           # kept
+        self.old_build(project, ".claude/old.md"); (project / ".claude/old.md").write_text("mine\n", encoding="utf-8")
+        (project / "CLAUDE.md").unlink()                                              # missing
+        self.set_manifest(project, **{"AI/Context.md": "0" * 64})                     # own: its template changed
+        (project / "AI/Context.md").write_text("the project's context\n", encoding="utf-8")
+        (project / "AI/SupervisorHandover.md").write_text("live state\n", encoding="utf-8")   # own, template same
+        (project / "SETUP.md").unlink()                                               # setup only: not brought back
+        before = {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
+
+        report = build.upgrade(project)
+        assert self.group(report, "replace") == [self.SKILL]
+        assert self.group(report, "add") == [self.AGENT]
+        assert self.group(report, "remove") == [".claude/skills/gone/SKILL.md"]
+        assert self.group(report, "merge") == [self.DOC]
+        assert self.group(report, "kept") == [self.TOOL]
+        assert self.group(report, "orphan") == [".claude/old.md"]
+        assert self.group(report, "missing") == ["CLAUDE.md"]
+        assert self.group(report, "own") == ["AI/Context.md"]
+        assert "SETUP.md" not in report and "SupervisorHandover" not in report
+        assert "nothing was changed" in report
+        assert before == {path: path.read_bytes() for path in project.rglob("*") if path.is_file()}
+
+    def test_apply(self, project, tmp_path):
+        fresh = tmp_path / "fresh"
+        build.build(build.example_answers("git"), fresh)
+        self.old_build(project, self.SKILL)
+        (project / self.AGENT).unlink(); self.set_manifest(project, **{self.AGENT: None})
+        (project / ".claude/skills/gone").mkdir()
+        self.old_build(project, ".claude/skills/gone/SKILL.md")
+        self.old_build(project, self.DOC); (project / self.DOC).write_text("edited too\n", encoding="utf-8")
+        (project / self.TOOL).write_text("# local fix\n", encoding="utf-8")
+        self.set_manifest(project, version="0.9.0", **{"AI/Context.md": "0" * 64})
+        (project / "AI/Context.md").write_text("the project's context\n", encoding="utf-8")
+
+        report = build.upgrade(project, apply=True)
+        assert f"0.9.0 -> {build.toolkit_version()}" in report and "Changelog since 0.9.0" in report
+        for rel in (self.SKILL, self.AGENT):
+            assert (project / rel).read_bytes() == (fresh / rel).read_bytes()
+        assert not (project / ".claude/skills/gone").exists()
+        assert (project / self.DOC).read_text(encoding="utf-8") == "edited too\n"
+        assert (project / self.TOOL).read_text(encoding="utf-8") == "# local fix\n"
+        assert (project / "AI/Context.md").read_text(encoding="utf-8") == "the project's context\n"
+        for rel in (self.DOC, "AI/Context.md"):
+            assert (project / build.CANDIDATES / rel).read_bytes() == (fresh / rel).read_bytes()
+        assert self.manifest(project) == self.manifest(fresh)
+
+        again = build.upgrade(project)                 # the manifest is current: what is left are the local edits
+        assert self.group(again, "kept") == sorted([self.TOOL, self.DOC])
+        assert self.group(again, "pending") == sorted([self.DOC, "AI/Context.md"])
+        assert not self.group(again, "merge") and not self.group(again, "replace")
+        (project / build.CANDIDATES / self.DOC).unlink()
+        assert self.group(build.upgrade(project), "pending") == ["AI/Context.md"]
+
+    def test_a_project_without_a_manifest(self, project):
+        (project / build.MANIFEST).unlink()
+        (project / self.SKILL).write_text("older or edited, nobody knows\n", encoding="utf-8")
+        (project / "AI/Context.md").write_text("the project's context\n", encoding="utf-8")
+        report = build.upgrade(project, apply=True)
+        assert "no version (built before 1.0.0)" in report and "No manifest in the project" in report
+        assert "(every entry: the project has no version)" in report and "## 1.0.0" in report
+        assert self.group(report, "merge") == [self.SKILL] and not self.group(report, "own")
+        assert (project / self.SKILL).read_text(encoding="utf-8") == "older or edited, nobody knows\n"
+        assert self.manifest(project)["version"] == build.toolkit_version()
+
+    def test_converted_line_endings_are_not_an_edit(self, project):
+        path = project / self.DOC
+        path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+        assert not self.group(build.upgrade(project), "kept")
+
+    def test_new_settings_are_reported_and_recorded(self, project, tmp_path):
+        answers = tmp_path / "answers.json"
+        recorded = json.loads((project / build.ANSWERS).read_text(encoding="utf-8"))
+        del recorded["watch_hold_seconds"]
+        answers.write_text(json.dumps(recorded), encoding="utf-8")
+        (project / build.ANSWERS).unlink()             # the project keeps its answers outside the checkout
+        report = build.upgrade(project, answers, apply=True)
+        assert "New settings, default used" in report and "  watch_hold_seconds = 600" in report
+        assert json.loads(answers.read_text(encoding="utf-8"))["watch_hold_seconds"] == 600
+        assert not (project / build.ANSWERS).exists()
+
+    def test_refusals(self, project, tmp_path):
+        with pytest.raises(build.BuildError, match="not a project with a harness"):
+            build.upgrade(tmp_path)
+        self.set_manifest(project, version="99.0.0")
+        with pytest.raises(build.BuildError, match="this toolkit is the older"):
+            build.upgrade(project)
+        (project / build.ANSWERS).unlink()
+        with pytest.raises(build.BuildError, match="pass the project's answers with --answers"):
+            build.upgrade(project)
+
+    def test_svn_hint_and_cli(self, tmp_path):
+        project = tmp_path / "project"
+        build.build(build.example_answers("svn"), project)
+        (project / self.AGENT).unlink(); self.set_manifest(project, **{self.AGENT: None})
+        script = Path(build.__file__)
+        done = subprocess.run([sys.executable, str(script), "--upgrade", str(project), "--apply"],
+                              capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        assert "add (1)" in done.stdout and "`svn add` the added files" in done.stdout
+        assert (project / self.AGENT).is_file()
+
+
 def _frontmatter(path: Path) -> dict:
     lines = path.read_text(encoding="utf-8").split("\n---\n")[0].splitlines()[1:]
     return dict(line.split(": ", 1) for line in lines)

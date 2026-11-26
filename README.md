@@ -22,6 +22,7 @@ python build/build.py --example git > answers.json        # or svn; edit the ans
 python build/build.py --answers answers.json --out out/myproject --zip dist/myproject-harness.zip
 ```
 
+`python build/build.py --upgrade <project>` brings a built harness to the current version (see "Versions").
 `python build/build.py --questions` prints the question schema, `--check answers.json` validates answers and
 prints the derived template context.
 
@@ -54,6 +55,27 @@ line endings), so a later update can tell a file the project edited from one it 
   commit (the build tests fail without one). The entry is written for the agent that updates a running
   project: what changed, **For the agents**, **Upgrade steps**, **Settings**; "none" where a part is empty.
 - Tag the commit `v<version>`.
+
+**Updating a running project.** `python build/build.py --upgrade <project> [--answers answers.json]` builds the
+project's harness anew from its answers (default: the project's `harness-answers.json`) and compares three
+hashes per file: in the project, in the build the project came from (its manifest) and in the new build. It
+prints the changelog entries since the project's version, the settings that are new (their defaults are used)
+and what happens to each file; `--apply` does it and writes the new manifest and the completed answers.
+
+| The file is | With `--apply` |
+|---|---|
+| untouched in the project, changed in the toolkit | replaced (`replace`) |
+| new in the toolkit | added (`add`) |
+| gone from the toolkit, untouched in the project | deleted (`remove`); edited in the project: kept (`orphan`) |
+| edited in the project, unchanged in the toolkit | kept (`kept`) |
+| edited in the project and changed in the toolkit | kept; the new version goes to `AI/Temp/harness-upgrade/<path>` in the project to merge by hand (`merge`) |
+| `AI/Context.md`, `AI/SupervisorHandover.md` | never written; a changed template is offered the same way (`own`) |
+| deleted in the project | not brought back (`missing`); `SETUP.md` and the ignore files are not mentioned |
+
+A candidate in `AI/Temp/harness-upgrade/` is deleted when it is merged; a later run lists the ones still there
+as `pending`. A project built before 1.0.0 has no manifest: its first upgrade lists every differing file under
+`merge` and prints the whole changelog. The upgrade writes files only; committing (and `svn add`/`svn rm`) is
+left to the project.
 
 ## Layout
 
