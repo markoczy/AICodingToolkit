@@ -2,7 +2,8 @@
 
 This bundle was generated for: **{{vcs_name}}**, main line `{{main}}`, {{#if multiuser}}multi-user ({{#if strict}}strict{{else}}open{{/if}} ownership; people: {{people_json}}){{else}}single user ({{user}}){{/if}},
 {{#if analyst}}with{{else}}without{{/if}} the analyst agent, deploy target: {{deploy_where}}; testing level **{{testing}}**, {{#if review}}with{{else}}without{{/if}} code review. The answers are in `harness-answers.json`
-(keep it: it rebuilds the same harness from the toolkit after an update).
+(keep it: it rebuilds the same harness from the toolkit after an update). `.claude/harness.json` records the
+toolkit version this bundle was built from and a hash of every generated file; commit it with the rest.
 
 ## 1. Copy the files
 

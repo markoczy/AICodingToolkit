@@ -1,0 +1,51 @@
+# Changelog
+
+What changed in the harness, newest first, written for the agent that brings a running project up to date. The
+version of the toolkit is in `VERSION`; the version a project was built from is in its `.claude/harness.json`.
+
+Every entry has the same parts: what changed, **For the agents** (what the supervisor, executors and reviewer do
+differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
+files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
+
+## 1.0.0 - 2026-11-26
+
+The first numbered version: the harness as it stands, plus the version file, this changelog and a manifest in
+every build (`.claude/harness.json`: the toolkit version and a hash of each generated file). A project built
+before this has no manifest; the changes below are the ones since mid November that such a project is most
+likely missing.
+
+- Quality presets: the `quality` answer (thorough, balanced, simple) sets the testing level and whether a
+  reviewer agent exists; the testing rule moved into the new `AI/Testing.md`.
+- The board refuses a question for the user while a task is in 03-Implementation or 04-CodeReview
+  (`tb ask --for user`); the question moves the task to 05-UserReview instead (`tb move <id> userreview --ask`).
+- The web board takes a mark, favicons and background art from `.claude/board/brand/` when the files exist.
+- An executor stops and hands back instead of compacting in a loop; large tasks are delegated in stages.
+- Every agent definition carries its own compaction window, and unused tools are removed from the sessions.
+
+**For the agents**
+
+- Supervisor: a plan that estimates more than about 1M tokens for one PR or branch is delegated one stage per
+  executor; an executor that hands back "stopped: does not fit my context" is not resumed but continued in
+  stages (`task-delegate`, "In stages").
+- Supervisor: a question for the user from a running task goes through `tb move <id> userreview --ask`.
+- Executor: reads `AI/Testing.md` for how much to test; commits per step and keeps a progress file; stops at the
+  third compaction without a commit.
+- Reviewer: judges tests against the level in `AI/Testing.md` and does not ask for tests it does not require.
+
+**Upgrade steps**
+
+- `AI/Context.md` belongs to the project and is not replaced: change its testing rule into a pointer to
+  `AI/Testing.md`, as the new template's "Testing" section does.
+- A `board.json` with a key the board does not know is refused. A project that carried its own branding there
+  (a `brand` key) removes the key and puts the images into `.claude/board/brand/` under the names in the README
+  there.
+- A project that switches the code review off first lands or moves back every task in 04-CodeReview; a task
+  type added by hand needs its own `type_rules` entry.
+- Run the board's tests after the update (`python -m pytest .claude/board/tests -q`).
+
+**Settings**
+
+- `quality` (default `thorough`), and the advanced `testing` (follows the preset) and `review` (follows the
+  preset). An answers file from before has none of them and builds the thorough harness, as before.
+- Advanced: `agent_compact_window` (150000), `deny_tools` (`Artifact`), `executor_deny_tools` (the desktop app's
+  task-list, session and widget tools).

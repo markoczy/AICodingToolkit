@@ -256,6 +256,46 @@ class TestQuality:
         assert "06-Deploy" not in research and "07-Done" in research
 
 
+class TestVersion:
+    def test_the_version_has_the_newest_changelog_entry(self):
+        version = build.toolkit_version()
+        entries = build.changelog()
+        assert entries and entries[0][0] == version, "CHANGELOG.md: the first entry must be the one of VERSION"
+        keys = [build.version_key(entry[0]) for entry in entries]
+        assert keys == sorted(set(keys), reverse=True), "CHANGELOG.md: entries newest first, each version once"
+
+    def test_every_entry_has_the_fixed_parts(self):
+        for version, _date, text in build.changelog():
+            for part in ("**For the agents**", "**Upgrade steps**", "**Settings**"):
+                assert part in text, f"CHANGELOG.md {version}: {part} is missing"
+
+    def test_a_malformed_version_is_refused(self, tmp_path, monkeypatch):
+        (tmp_path / "VERSION").write_text("1.0\n", encoding="utf-8")
+        monkeypatch.setattr(build, "VERSION_FILE", tmp_path / "VERSION")
+        with pytest.raises(build.BuildError, match="major.minor.patch"):
+            build.toolkit_version()
+
+    @pytest.mark.parametrize("vcs", ["git", "svn"])
+    def test_the_build_records_version_and_hashes(self, tmp_path, vcs):
+        out = tmp_path / "out"
+        written = build.build(build.example_answers(vcs), out)
+        manifest = json.loads((out / build.MANIFEST).read_text(encoding="utf-8"))
+        assert manifest["version"] == build.toolkit_version()
+        assert set(manifest["files"]) == set(written) - {build.MANIFEST, build.ANSWERS}
+        on_disk = {path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()}
+        assert on_disk == set(written)
+        for rel, digest in manifest["files"].items():
+            assert digest == build.file_hash(out / rel), rel
+
+    def test_the_hash_ignores_converted_line_endings_of_text(self, tmp_path):
+        (tmp_path / "lf.md").write_bytes(b"a\nb\n")
+        (tmp_path / "crlf.md").write_bytes(b"a\r\nb\r\n")
+        (tmp_path / "lf.bin").write_bytes(b"a\0\nb\n")
+        (tmp_path / "crlf.bin").write_bytes(b"a\0\r\nb\r\n")
+        assert build.file_hash(tmp_path / "lf.md") == build.file_hash(tmp_path / "crlf.md")
+        assert build.file_hash(tmp_path / "lf.bin") != build.file_hash(tmp_path / "crlf.bin")
+
+
 def _frontmatter(path: Path) -> dict:
     lines = path.read_text(encoding="utf-8").split("\n---\n")[0].splitlines()[1:]
     return dict(line.split(": ", 1) for line in lines)

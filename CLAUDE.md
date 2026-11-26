@@ -16,5 +16,7 @@ templates. Read `README.md` first: it explains the layout, the template syntax a
   answers) or neutral names (`Alex`, `Robin`) in the board code.
 - The board tool `template/_claude/board/` and the svn tool `template/_claude/svn/` are plain code with their
   own pytest suites; run them after changing them (git, svn and svnadmin must be on PATH for the full suites).
+- A change to `template/` or to what the build writes bumps `VERSION` and gets a `CHANGELOG.md` entry in the same
+  commit (README.md, "Versions"): the entry tells a running project's agent what changed and what to do by hand.
 - Line endings are LF (`.gitattributes`). Don't convert them.
 - Generated output goes to `dist/` (ignored) or the scratchpad, never into `template/`.

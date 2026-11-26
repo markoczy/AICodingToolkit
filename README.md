@@ -41,9 +41,24 @@ prints the derived template context.
 | advanced: `review` | `true`: a reviewer agent checks every task in 04-CodeReview before it lands. `false`: no reviewer agent; `board.json` gets a `type_rules` entry per task type that takes 04 out of its path (03 -> 06/07 allowed), the web board hides the empty column, the supervisor lands a finished task from 03 and moves it to 05-UserReview only when something is open; Methodology and the supervisor, task-delegate and task-land skills render the other flow |
 | advanced: `compact_window`, `agent_compact_window`, `idle_compact_tokens`, `deny_tools`, `executor_deny_tools`, `watch_quiet_seconds`, `watch_hold_seconds`, `watch_update_seconds`, `board_idle_minutes`, `reload_budget_bytes` | the compaction window and idle compaction in `settings.json` (every session re-reads its whole context at each turn, so the window is the main cost lever), the agents' own, lower window (`autoCompactWindow` in the agent definitions), the tools removed from every session (`permissions.deny`) and from the executors (`disallowedTools`) because every request carries each tool's definition, the watcher timings (quiet and hold seconds) and the reload budget in `board.json`; the skill shows them as one table with their defaults at the end and asks for an OK |
 
+## Versions
+
+`VERSION` holds the toolkit's version, `CHANGELOG.md` one entry per version, newest first. Every build writes
+`.claude/harness.json` into the harness: that version and a SHA-256 of each generated file (text hashed with LF
+line endings), so a later update can tell a file the project edited from one it never touched.
+
+- **major**: a running project must migrate something (the task file format, the states, a `board.json` key);
+  **minor**: the agents behave differently (a new rule, a new setting); **patch**: a fix without a change in
+  behaviour.
+- A change to `template/` or to what the build writes bumps `VERSION` and gets its changelog entry in the same
+  commit (the build tests fail without one). The entry is written for the agent that updates a running
+  project: what changed, **For the agents**, **Upgrade steps**, **Settings**; "none" where a part is empty.
+- Tag the commit `v<version>`.
+
 ## Layout
 
 ```
+VERSION, CHANGELOG.md  the toolkit's version and what changed in each (see "Versions")
 build/
   build.py            the builder: template engine, answer validation, derived context, zip
   questions.json      the questions (id, prompt, type, options, default, when)

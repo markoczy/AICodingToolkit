@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import colorsys
 import fnmatch
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE_DIR = ROOT / "template"
 QUESTIONS_FILE = Path(__file__).resolve().parent / "questions.json"
+VERSION_FILE = ROOT / "VERSION"
+CHANGELOG_FILE = ROOT / "CHANGELOG.md"
+MANIFEST = ".claude/harness.json"      # in every build: the toolkit version and a hash of each generated file
+ANSWERS = "harness-answers.json"
 
 # Files that are rendered (template tags replaced). Everything else is copied byte for byte: the board's Python,
 # JavaScript and Jinja templates read their configuration from board.json at run time and contain `{{` of their own.
@@ -417,6 +422,45 @@ def context(answers: dict) -> dict:
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Version, changelog and manifest
+
+VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
+ENTRY_RE = re.compile(r"^## (\d+\.\d+\.\d+) - (\d{4}-\d{2}-\d{2})[ \t]*$", re.MULTILINE)
+
+
+def toolkit_version() -> str:
+    """The toolkit's version from VERSION (major.minor.patch; README.md, "Versions")."""
+    version = VERSION_FILE.read_text(encoding="utf-8").strip()
+    if not VERSION_RE.fullmatch(version):
+        raise BuildError(f"VERSION: {version!r} is not major.minor.patch")
+    return version
+
+
+def version_key(version: str) -> tuple:
+    return tuple(int(part) for part in version.split("."))
+
+
+def changelog() -> list:
+    """The entries of CHANGELOG.md, newest first: [(version, date, text)], text being the lines below the heading."""
+    text = CHANGELOG_FILE.read_text(encoding="utf-8")
+    heads = list(ENTRY_RE.finditer(text))
+    return [(head.group(1), head.group(2),
+             text[head.end():heads[i + 1].start() if i + 1 < len(heads) else len(text)].strip())
+            for i, head in enumerate(heads)]
+
+
+def file_hash(path: Path) -> str:
+    """
+    SHA-256 of a file as the manifest records it. Text is hashed with LF line endings, so a checkout that
+    converted them (git autocrlf, svn:eol-style) still matches the build.
+    """
+    data = path.read_bytes()
+    if b"\0" not in data:
+        data = data.replace(b"\r\n", b"\n")
+    return hashlib.sha256(data).hexdigest()
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Build
 
 
@@ -473,8 +517,11 @@ def build(answers: dict, out_dir: Path, zip_path: Path | None = None, force: boo
         else:
             shutil.copyfile(path, target)
         written.append(target.relative_to(out_dir).as_posix())
-    (out_dir / "harness-answers.json").write_text(json.dumps(ctx["answers"], indent=2) + "\n", encoding="utf-8")
-    written.append("harness-answers.json")
+    manifest = {"version": toolkit_version(), "files": {rel: file_hash(out_dir / rel) for rel in written}}
+    (out_dir / MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
+    written.append(MANIFEST)
+    (out_dir / ANSWERS).write_text(json.dumps(ctx["answers"], indent=2) + "\n", encoding="utf-8")
+    written.append(ANSWERS)
     if zip_path:
         zip_path.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
