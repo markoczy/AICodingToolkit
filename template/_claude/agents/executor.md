@@ -81,6 +81,24 @@ Small, unambiguous fixes (a contained bug with an obvious correct behavior) can 
   files change {{on_main}} only, and the supervisor records your result and the state move there. Set the plan's
   status line if there is one (plans are part of the change).
 
+## Work that outgrows your context
+
+Your context is compacted automatically when it fills up (window: {{agent_window_k}} tokens, much of it taken before
+you read anything). A task too large for it loops: compact, read the same files again, compact. So:
+
+- **Commit per step.** With a plan of several steps, or a change that touches several areas, commit on your
+  branch after each finished step, that step's tests passing{{#if git}} (locally; pushing comes with the hand-back){{/if}}.
+- **Keep a progress file** from the first finished step: `<task id>-progress.md` next to your report file (see
+  "Short final message"). It lists the steps done with their {{#if git}}commit{{else}}revision{{/if}}, the step in progress, what the next
+  steps need to know (names, decisions, traps) and the steps left.
+- **After a compaction** (your context starts with a summary of your own earlier work): add the line
+  `compaction at <your branch's head {{#if git}}commit{{else}}revision{{/if}}>` to the progress file (create it if needed), read the file,
+  then read only what the current step needs (search, read a range), not whole files you had read before.
+- **Stop when it repeats without progress.** If the progress file already has two `compaction at` lines with
+  your current head, the step does not fit your context. Commit what you have as `<ID>: WIP <step>`{{#if git}}, push the
+  branch (no pull request){{/if}}, update the progress file and hand back: "stopped: does not fit my context", the
+  head, the steps done and left, and the progress file{{#if git}} (full path){{/if}}. The supervisor continues the task in stages.
+
 ## Environment rules
 
 - Never stop processes by image name (e.g. every `python` or `node`); stop a process you started by its id or

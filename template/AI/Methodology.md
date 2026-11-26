@@ -202,7 +202,9 @@ dropped, a one-line pointer for any other file that does not fit), so Claude Cod
 agents makes many turns a day, so the context size is the main cost of the harness. `.claude/settings.json`
 caps the automatic compaction window at {{compact_window_k}} tokens for every session of the checkout and
 lets an idle session compact itself; the agents carry their own window of {{agent_window_k}} tokens in their
-definitions (`autoCompactWindow` in `.claude/agents/`, which can only be lower than the session's). The tool
+definitions (`autoCompactWindow` in `.claude/agents/`, which can only be lower than the session's). An executor
+whose task does not fit its window stops and hands back instead of compacting in a loop, and the supervisor
+continues the task in stages (`task-delegate`, "In stages"). The tool
 definitions are sent with every request as well, so tools nobody uses here are removed:
 {{#if has_deny_tools}}
 `permissions.deny` in the settings takes {{deny_tools_list}} out of every session{{#if has_executor_deny_tools}}, and the executors' `disallowedTools` takes out {{executor_deny_tools_list}}{{/if}};

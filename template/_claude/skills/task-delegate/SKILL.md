@@ -28,6 +28,12 @@ Start them with the Agent tool (`subagent_type`), in the background, so you stay
 rounds on the same task, or as soon as it reports a design question. Never start two writers on the same branch
 or files at the same time.
 
+**In stages.** An agent's context is compacted at {{agent_window_k}} tokens, and a change too large for it makes the
+executor loop (compact, read again, compact). Delegate one plan stage per executor, one after the other on the
+same branch (brief "Executor - one stage"), when the plan estimates more than about 1M tokens for one
+{{#if git}}PR{{else}}branch{{/if}}, or when an executor handed back "stopped: does not fit my context". A plan without stages: take the
+steps from the executor's progress file, or commission the split first (plan-only executor).
+
 ## Before starting
 
 - **Implementation:** the task is in 02-Ready **and the start approval is recorded** (a Decisions line
@@ -81,6 +87,22 @@ Out of scope: <...>. Context you may use but must never write into versioned fil
 Save tokens: reuse what you computed, no repeated full rebuilds, no idle polling; stop and report on a design question.
 ```
 {{/if}}
+
+**Executor - one stage** (`worktree`; a fresh executor per stage, never the one that stopped)
+```
+Task <id>: <title>, stage <n> of <m>: <the stage, one line>. Task file: <path> (read it; don't edit task files,
+don't run tb write commands). Plan: <path>; read its overview and this stage's section, not the other stages.
+Branch: <branch> ({{#if git}}create it from origin/{{main}} | exists: check it out in your worktree{{else}}exists: `{{python}} .claude/svn/sv.py switch <branch>` in your working copy{{/if}}).
+Progress so far: <{{#if git}}full path of {{/if}}the progress file of the stage before, or "none - first stage">. Read it first{{#if git}}, copy it into
+your worktree's AI/Temp/reports/{{/if}} and continue it; then read only the code this stage touches.
+Decisions already made with the user (binding):
+- <copied from Decisions>
+Done means: <this stage's part of the acceptance>, its tests passing, committed{{#if git}} and pushed (no PR){{/if}}, progress file
+updated (done, what the next stage must know, left). <Last stage: {{#if git}}merge origin/{{main}}, full suite, open the PR{{else}}`sv sync`, full suite{{/if}},
+as in your agent definition.> Final message short: head {{#if git}}commit{{else}}revision{{/if}}, the stage's result and tests in one line each,
+tokens, the progress file{{#if git}} (full path){{/if}}.
+Out of scope: the other stages; <...>. Context you may use but must never write into {{tracked}} files: <... or "none">.
+```
 
 **Executor - plan only** (no isolation needed)
 ```
@@ -180,6 +202,12 @@ brief: name the file instead, so the next agent reads it. Note the agent's {{wor
   {{worktree}} <{{#if git}}path{{else}}name{{/if}}>; tokens <n>k"`; record proposed tasks (`task-new`); then the `task-land` skill, which lands
   a finished task at once (no reviewer in this project; the task stays in 03 until then).
 {{/if}}
+- **Executor, stage done (not the last):** `tb log <id> "executor: stage <n>/<m> done at <head>; {{worktree}} <{{#if git}}path{{else}}name{{/if}}>;
+  tokens <n>k"`; the task stays in 03; start the next stage with a fresh executor.
+- **Executor stopped, "does not fit my context":** `tb log <id> "executor stopped (context): head <head>; done
+  <steps>; {{worktree}} <{{#if git}}path{{else}}name{{/if}}>; tokens <n>k"`. Don't resume it (its context is the problem); continue
+  "In stages" from its progress file. If one stage alone does not fit, the task is too large:
+  `tb move <id> refinement --reason "split: <what does not fit>"`.
 - **Executor, plan written:** move the file from `AI/Temp/plans/` to `AI/Plans/`{{#if svn}} (`mv`, then `svn add`){{/if}},
   `tb set <id> plan=<path> waiting_on=supervisor`; `tb log <id> "plan written; tokens <n>k"`; commit; continue
   in `task-refine` (step 5).
