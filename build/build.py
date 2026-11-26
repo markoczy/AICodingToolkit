@@ -45,6 +45,8 @@ VERSION_FILE = ROOT / "VERSION"
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 MANIFEST = ".claude/harness.json"      # in every build: the toolkit version and a hash of each generated file
 ANSWERS = "harness-answers.json"
+CHANGELOG_OUT = ".claude/harness-changelog.md"   # in every build: CHANGELOG.md, for the project's supervisor
+HANDOVER = "AI/SupervisorHandover.md"
 
 # Files that are rendered (template tags replaced). Everything else is copied byte for byte: the board's Python,
 # JavaScript and Jinja templates read their configuration from board.json at run time and contain `{{` of their own.
@@ -520,6 +522,8 @@ def build(answers: dict, out_dir: Path, zip_path: Path | None = None, force: boo
         else:
             shutil.copyfile(path, target)
         written.append(target.relative_to(out_dir).as_posix())
+    shutil.copyfile(CHANGELOG_FILE, out_dir / CHANGELOG_OUT)
+    written.append(CHANGELOG_OUT)
     manifest = {"version": toolkit_version(), "files": {rel: file_hash(out_dir / rel) for rel in written}}
     (out_dir / MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
     written.append(MANIFEST)
@@ -538,8 +542,9 @@ def build(answers: dict, out_dir: Path, zip_path: Path | None = None, force: boo
 
 # Read once at setup and usually deleted afterwards: never brought back, updated only where the project kept them.
 SETUP_ONLY = {"SETUP.md", "harness.gitignore", "svn-ignore.txt"}
-# Skeletons the project fills in: never written. A changed template is offered as a candidate to compare with.
-PROJECT_OWNED = {"AI/Context.md", "AI/SupervisorHandover.md"}
+# Skeletons the project fills in: never replaced. A changed template is offered as a candidate to compare with.
+# (The handover gets one line from an upgrade, see _tell_supervisor.)
+PROJECT_OWNED = {"AI/Context.md", HANDOVER}
 CANDIDATES = "AI/Temp/harness-upgrade"   # unversioned in every project (AI/Temp/): new versions to merge by hand
 
 UPGRADE_GROUPS = [   # (key, what the report says about it)
@@ -578,6 +583,38 @@ def _classify(rel: str, cur: str | None, old: str | None, new: str | None, has_m
     if old == new:
         return "kept"
     return "merge"                                    # also every differing file of a project without a manifest
+
+
+NEWS_RE = re.compile(r"^- Harness updated (?:(\S+) -> \S+|to \S+): [^\r\n]*", re.MULTILINE)
+NOTES_RE = re.compile(r"^## Notes for the next supervisor[^\r\n]*(\r?\n)", re.MULTILINE)
+
+
+def _tell_supervisor(project: Path, since: str | None, version: str) -> bool:
+    """
+    Leave one line in the project's supervisor handover that names the changelog entries to read (the supervisor
+    skill says what to do with it). A line an earlier upgrade left unread is replaced and keeps its older
+    starting version. False when the project has no handover file.
+    """
+    path = project / HANDOVER
+    if not path.is_file():
+        return False
+    text = path.read_bytes().decode("utf-8")
+    eol = "\r\n" if "\r\n" in text else "\n"
+    unread = NEWS_RE.search(text)
+    if unread:
+        since = unread.group(1)                       # None: that upgrade started without a version
+    line = (f"- Harness updated {since} -> {version}: " if since else f"- Harness updated to {version}: ") \
+        + f'read "For the agents" in {CHANGELOG_OUT} ' \
+        + (f"(entries above {since})" if since else "(every entry)") + ", then remove this line."
+    notes = NOTES_RE.search(text)
+    if unread:
+        text = text[:unread.start()] + line + text[unread.end():]
+    elif notes:
+        text = text[:notes.end()] + line + eol + text[notes.end():]
+    else:
+        text = text.rstrip("\r\n") + eol + eol + line + eol
+    path.write_bytes(text.encode("utf-8"))
+    return True
 
 
 def upgrade(project: Path, answers_path: Path | None = None, apply: bool = False) -> str:
@@ -635,6 +672,7 @@ def upgrade(project: Path, answers_path: Path | None = None, apply: bool = False
             shutil.copyfile(built / MANIFEST, manifest_path)
             if completed != recorded:
                 answers_path.write_text(json.dumps(completed, indent=2) + "\n", encoding="utf-8")
+        told = apply and old["version"] != new_version and _tell_supervisor(project, old["version"], new_version)
 
     since = old["version"]
     lines = [f"harness upgrade of {project}: {since or 'no version (built before 1.0.0)'} -> {new_version}"
@@ -668,6 +706,8 @@ def upgrade(project: Path, answers_path: Path | None = None, apply: bool = False
     if apply:
         lines.append(f"{MANIFEST} now records {new_version}."
                      + (f" The answers file has the new settings." if added else ""))
+        if told:
+            lines.append(f"{HANDOVER} has a new line under its notes: it tells the supervisor to read the changelog.")
         if completed.get("vcs") == "svn" and (groups["add"] or groups["remove"]):
             lines.append("Subversion: `svn add` the added files and `svn rm` the deleted ones before committing.")
     return "\n".join(lines) + "\n"

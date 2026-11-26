@@ -101,7 +101,9 @@ The report prints the toolkit's changelog since this harness's version (what cha
 to do by hand, new settings) and what happens to each file. A file nobody edited here is replaced, added or
 deleted. A file edited here stays: when the toolkit changed it as well, its new version is put into the
 {{untracked}} `AI/Temp/harness-upgrade/` to merge by hand; delete each candidate when it is merged (a later
-run lists the ones still there as pending). `AI/Context.md` and `AI/SupervisorHandover.md` are never written.
+run lists the ones still there as pending). `AI/Context.md` and `AI/SupervisorHandover.md` are never replaced;
+the handover gets one line that tells the supervisor which entries of `.claude/harness-changelog.md` (the
+toolkit's changelog, part of the harness) to read. The toolkit's `/harness-update` skill does all of this.
 Then do the changelog's upgrade steps, run the board's tests and commit{{#if svn}} (`svn add` and `svn rm` what the report
 lists as added and deleted){{/if}}.
 

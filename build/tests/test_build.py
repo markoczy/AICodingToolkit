@@ -281,6 +281,7 @@ class TestVersion:
         written = build.build(build.example_answers(vcs), out)
         manifest = json.loads((out / build.MANIFEST).read_text(encoding="utf-8"))
         assert manifest["version"] == build.toolkit_version()
+        assert (out / build.CHANGELOG_OUT).read_bytes() == build.CHANGELOG_FILE.read_bytes()
         assert set(manifest["files"]) == set(written) - {build.MANIFEST, build.ANSWERS}
         on_disk = {path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()}
         assert on_disk == set(written)
@@ -440,6 +441,34 @@ class TestUpgrade:
         (project / build.ANSWERS).unlink()
         with pytest.raises(build.BuildError, match="pass the project's answers with --answers"):
             build.upgrade(project)
+
+    def test_apply_tells_the_supervisor_once(self, project):
+        handover = project / build.HANDOVER
+        assert "Harness updated" not in build.upgrade(project, apply=True) + handover.read_text(encoding="utf-8")
+        self.set_manifest(project, version="0.8.0")
+        assert "tells the supervisor to read the changelog" in build.upgrade(project, apply=True)
+        lines = handover.read_text(encoding="utf-8").splitlines()
+        news = f'- Harness updated 0.8.0 -> {build.toolkit_version()}: read "For the agents" in ' \
+               ".claude/harness-changelog.md (entries above 0.8.0), then remove this line."
+        assert lines[lines.index("## Notes for the next supervisor") + 1] == news and len(news) <= 160
+        assert "Harness updated" not in build.upgrade(project)          # a report writes nothing
+        text = handover.read_text(encoding="utf-8").replace(f"-> {build.toolkit_version()}:", "-> 0.9.0:")
+        handover.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))   # unread, and a CRLF checkout
+        self.set_manifest(project, version="0.9.0")
+        build.upgrade(project, apply=True)
+        raw = handover.read_bytes().decode("utf-8")
+        assert raw.count("Harness updated") == 1 and news + "\r\n" in raw and "\n" not in raw.replace("\r\n", "")
+
+    def test_the_supervisor_line_without_a_version_or_a_notes_heading(self, project):
+        (project / build.MANIFEST).unlink()
+        (project / build.HANDOVER).write_text("# Handover\n\n## In progress\n- T1\n", encoding="utf-8")
+        build.upgrade(project, apply=True)
+        assert (project / build.HANDOVER).read_text(encoding="utf-8").endswith(
+            f'- T1\n\n- Harness updated to {build.toolkit_version()}: read "For the agents" in '
+            ".claude/harness-changelog.md (every entry), then remove this line.\n")
+        (project / build.HANDOVER).unlink()
+        self.set_manifest(project, version="0.1.0")
+        assert "tells the supervisor" not in build.upgrade(project, apply=True)
 
     def test_svn_hint_and_cli(self, tmp_path):
         project = tmp_path / "project"

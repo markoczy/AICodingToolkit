@@ -69,13 +69,22 @@ and what happens to each file; `--apply` does it and writes the new manifest and
 | gone from the toolkit, untouched in the project | deleted (`remove`); edited in the project: kept (`orphan`) |
 | edited in the project, unchanged in the toolkit | kept (`kept`) |
 | edited in the project and changed in the toolkit | kept; the new version goes to `AI/Temp/harness-upgrade/<path>` in the project to merge by hand (`merge`) |
-| `AI/Context.md`, `AI/SupervisorHandover.md` | never written; a changed template is offered the same way (`own`) |
+| `AI/Context.md`, `AI/SupervisorHandover.md` | never replaced; a changed template is offered the same way (`own`) |
 | deleted in the project | not brought back (`missing`); `SETUP.md` and the ignore files are not mentioned |
 
 A candidate in `AI/Temp/harness-upgrade/` is deleted when it is merged; a later run lists the ones still there
 as `pending`. A project built before 1.0.0 has no manifest: its first upgrade lists every differing file under
 `merge` and prints the whole changelog. The upgrade writes files only; committing (and `svn add`/`svn rm`) is
 left to the project.
+
+**Telling the project's agents.** `CHANGELOG.md` is part of every build as `.claude/harness-changelog.md`. An
+applied upgrade to a newer version leaves one line under the notes of the project's `AI/SupervisorHandover.md`
+(`- Harness updated <old> -> <new>: read "For the agents" in ...`); the supervisor skill tells the supervisor
+to read the named entries and remove the line. A line still unread at the next upgrade is replaced and keeps
+its older starting version. Agents started after the update read their new definitions anyway.
+
+The `/harness-update` skill (`.claude/skills/harness-update/`) runs the whole update of one project: report,
+the user's OK, apply, the merges, the changelog's upgrade steps, the board's tests, the commit.
 
 ## Layout
 
@@ -90,6 +99,7 @@ template/             the harness, with {{...}} tags in the rendered files (.md,
   AI/                 Context.md (skeleton), Methodology.md, SupervisorHandover.md, Plans/, Tasks/
   _claude/            settings.json, hooks/reload.py, agents/, skills/, board/ (tb), svn/ (sv, svn only); becomes .claude/ in the build
 .claude/skills/harness-setup/   the skill that asks and builds
+.claude/skills/harness-update/  the skill that brings a project's harness to the current version
 dist/                 generated zips (ignored)
 ```
 

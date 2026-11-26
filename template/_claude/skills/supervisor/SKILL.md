@@ -79,6 +79,11 @@ Read after AI/Context.md and AI/Methodology.md. Live state only; finished work i
 Commit it with the task commits. After a compaction, your first action is to sync whatever the summary carries
 beyond the handover into it.
 
+A line `- Harness updated <old> -> <new>: ...` under the notes was left by an update of the harness from its
+toolkit: the rules you work by changed. Read the "For the agents" part of the entries it names in
+`.claude/harness-changelog.md` (newest first; the harness's version is in `.claude/harness.json`), read again
+the skill or document an entry points to, then remove the line.
+
 ## Session start
 
 1. Read `AI/Context.md`, `AI/Methodology.md` and `AI/SupervisorHandover.md`.

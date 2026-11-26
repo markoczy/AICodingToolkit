@@ -7,6 +7,27 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.2.0 - 2026-11-26
+
+The project's agents learn about an update. The toolkit's changelog is part of every harness
+(`.claude/harness-changelog.md`), and an applied upgrade to a newer version leaves one line under the notes of
+`AI/SupervisorHandover.md` that names the entries to read. The toolkit has a `/harness-update` skill that runs
+the whole update of one project.
+
+**For the agents**
+
+- Supervisor: a line `- Harness updated <old> -> <new>: ...` under the handover's notes means the rules changed.
+  Read "For the agents" of the entries it names in `.claude/harness-changelog.md`, read again the skill or
+  document an entry points to, then remove the line (supervisor skill, "AI/SupervisorHandover.md").
+
+**Upgrade steps**
+
+- None.
+
+**Settings**
+
+- None.
+
 ## 1.1.0 - 2026-11-26
 
 The toolkit can bring a running project up to date: `python build/build.py --upgrade <project>` rebuilds the
