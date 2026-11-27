@@ -7,6 +7,34 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.3.0 - 2026-11-27
+
+The default compaction window is 300k tokens instead of 150k, for the sessions (`compact_window`) and for the
+agents (`agent_compact_window`). At 150k an executor on a large task had about 50k tokens of working room
+between two compactions and looped (compact, read the same files again, compact), in two projects. Stability
+comes before token cost by default; idle compaction stays at 100k (`idle_compact_tokens`), so a session that
+sits idle still shrinks.
+
+**For the agents**
+
+- None. The executor's stop rule and the delegation in stages (1.0.0) stay as they are; with the larger window
+  they apply to fewer tasks.
+
+**Upgrade steps**
+
+- An answers file records the completed answers, so a project built before keeps its 150000 on an upgrade. To
+  take the new default, set `compact_window` and `agent_compact_window` to 300000 in the answers file (or delete
+  both lines) and run the upgrade again; it then replaces `.claude/settings.json` and the agent definitions (a
+  file the project edited goes to the merge candidates).
+- A project that set `autoCompactWindow` by hand in `.claude/settings.json` records that value in its answers
+  file, so the next upgrade does not put the old one back.
+
+**Settings**
+
+- `compact_window`: default 300000 (was 150000). `agent_compact_window`: default 300000 (was 150000), still capped
+  at `compact_window`. A larger window costs more per turn of a long-lived session; a project that wants the
+  cheaper setting answers 150000.
+
 ## 1.2.0 - 2026-11-26
 
 The project's agents learn about an update. The toolkit's changelog is part of every harness

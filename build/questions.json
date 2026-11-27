@@ -154,14 +154,14 @@
       "id": "compact_window",
       "prompt": "Automatic compaction window, in tokens, for every Claude Code session of the checkout (the supervisor above all; agents take the smaller of this and their own window): the conversation is compacted when it reaches this size; a small window keeps the cost per turn low, a large one means fewer compactions",
       "type": "int",
-      "default": 150000, "min": 100000, "max": 1000000,
+      "default": 300000, "min": 100000, "max": 1000000,
       "advanced": true
     },
     {
       "id": "agent_compact_window",
       "prompt": "Automatic compaction window, in tokens, of the agents (executor, reviewer, researcher, analyst), written into their definitions; it can only be lower than the session's window, a larger value is capped at it",
       "type": "int",
-      "default": 150000, "min": 100000, "max": 1000000,
+      "default": 300000, "min": 100000, "max": 1000000,
       "advanced": true
     },
     {

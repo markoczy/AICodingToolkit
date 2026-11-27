@@ -79,11 +79,11 @@ class TestAnswers:
 
     def test_advanced_defaults_and_bounds(self):
         answers = build.validate(build.example_answers("git"))
-        assert answers["compact_window"] == 150000 and answers["watch_quiet_seconds"] == 120
+        assert answers["compact_window"] == 300000 and answers["watch_quiet_seconds"] == 120
         assert answers["watch_hold_seconds"] == 600
         ctx = build.context(answers)
-        assert ctx["compact_window_k"] == "150k" and ctx["reload_budget"] == 20000
-        assert answers["agent_compact_window"] == 150000 and ctx["agent_window_k"] == "150k"
+        assert ctx["compact_window_k"] == "300k" and ctx["reload_budget"] == 20000
+        assert answers["agent_compact_window"] == 300000 and ctx["agent_window_k"] == "300k"
         assert answers["deny_tools"] == ["Artifact"] and ctx["has_deny_tools"] and ctx["has_executor_deny_tools"]
         answers["compact_window"] = 50
         with pytest.raises(build.BuildError, match="compact_window: 50 is not between 100000 and 1000000"):
@@ -491,15 +491,15 @@ def test_tool_lists_and_agent_window_defaults(tmp_path):
     out = tmp_path / "out"
     build.build(build.example_answers("git"), out)
     settings = json.loads((out / ".claude" / "settings.json").read_text(encoding="utf-8"))
-    assert settings["permissions"]["deny"] == ["Artifact"] and settings["autoCompactWindow"] == 150000
+    assert settings["permissions"]["deny"] == ["Artifact"] and settings["autoCompactWindow"] == 300000
     agents = out / ".claude" / "agents"
     for name in ("executor", "executor-light"):
         front = _frontmatter(agents / f"{name}.md")
         assert front["disallowedTools"] == "mcp__ccd_turn, mcp__ccd_session, mcp__visualize"
-        assert front["autoCompactWindow"] == "150000" and "tools" not in front
+        assert front["autoCompactWindow"] == "300000" and "tools" not in front
     for name in ("reviewer", "researcher", "analyst"):
         front = _frontmatter(agents / f"{name}.md")
-        assert front["autoCompactWindow"] == "150000" and "disallowedTools" not in front and "tools" in front
+        assert front["autoCompactWindow"] == "300000" and "disallowedTools" not in front and "tools" in front
     assert "takes `Artifact` out of every session" in (out / "AI" / "Methodology.md").read_text(encoding="utf-8")
 
 
