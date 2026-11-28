@@ -7,6 +7,24 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.4.0 - 2026-11-28
+
+The web board's search field opens a task directly: a task number with or without its prefix (`123`, `T123`) and
+Enter goes to that task's page, in whatever state it is and whatever the filters show. A number no task has
+leaves the board as it is with "No task ..." at the field. Typing still filters the cards as before.
+
+**For the agents**
+
+- None.
+
+**Upgrade steps**
+
+- None. Restart a running board (`tb serve` or the watcher) so it serves the new code.
+
+**Settings**
+
+- None.
+
 ## 1.3.0 - 2026-11-27
 
 The default compaction window is 300k tokens instead of 150k, for the sessions (`compact_window`) and for the

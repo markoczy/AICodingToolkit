@@ -199,7 +199,7 @@ the key.
 
 `tb serve` (or `tb watch`, which starts it) -> http://127.0.0.1:5070/. One column per state (each scrolls on a
 wide window; stacked on a phone), filters (source, priority, owner, "Waiting on: me / everyone"), a keyword search (id,
-title, owner, text), the check's problems, and a page per task that follows the task when it moves. Cards of
+title, owner, text; a task number such as `123` or `T123` and Enter opens that task directly), the check's problems, and a page per task that follows the task when it moves. Cards of
 tasks with an owner show `owner <name>`; the task page shows the owner after its path (`owner Alex (default)`
 for `null`). The owner filter (with `people` only) uses the effective owner, so choosing the `default_owner`
 includes the `null` tasks. The "Waiting on" dropdown (`-`, `me`, `everyone`; the choice is kept per browser in localStorage) and the

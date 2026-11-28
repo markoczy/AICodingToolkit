@@ -19,7 +19,8 @@ from ..config import board_id, is_loopback, schema_of
 from ..idle import Activity
 from ..model import (FILE_PATTERN, STATES, check_tasks, effective_owner, load_tasks, parse_task, task_ids,
                      waits_on_person)
-from ..store import apply_edit, content_hash, find_task_files, main_branch_block, task_file_path
+from ..store import (apply_edit, content_hash, find_task_files, find_task_id, main_branch_block,
+                     task_file_path)
 from ..textedit import MAX_INPUT_LENGTH, EditError, ForbiddenError, add_note, answer_question
 from ..update import banner
 from ..vcs import backend
@@ -35,6 +36,8 @@ PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 LOCKED_STATES = {"03-Implementation", "04-CodeReview"}
 # A plan file name in plans_dir (no folders, no dot files).
 PLAN_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
+# What the search field opens directly on Enter: a task number with or without its prefix (`123`, `T123`, `t051`).
+TASK_NUMBER = re.compile(r"([A-Za-z]*)(\d{1,9})")
 
 
 def fingerprint(sources: list[dict]) -> str:
@@ -516,6 +519,20 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
     @app.get("/api/update")
     def api_update():
         return jsonify(update_info())
+
+    @app.get("/api/locate")
+    def api_locate():
+        """The page of the task a number or an id names (`?q=123`, `?q=T123`), whatever the board's filters show:
+        the first source that has it, in the order of the config. 404 when q is neither or no task has it."""
+        m = TASK_NUMBER.fullmatch(request.args.get("q", "").strip())
+        if not m:
+            abort(404)
+        for source in config["sources"]:
+            task_id = find_task_id(source["root_path"], int(m.group(2)), m.group(1).upper())
+            if task_id:
+                return jsonify({"id": task_id,
+                                "url": url_for("locate", source_name=source["name"], task_id=task_id)})
+        abort(404)
 
     @app.get("/api/fingerprint")
     def api_fingerprint():

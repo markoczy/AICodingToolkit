@@ -40,6 +40,7 @@
    query is kept in sessionStorage instead. Outside #board-live, so the live refresh never replaces it. #}
 <div class="search" hidden>
   <input type="search" id="search" aria-label="Search tasks" placeholder="Search id, title and text"
+         title="A task number (123 or T123) and Enter opens the task" data-locate-url="{{ url_for('api_locate') }}"
          autocomplete="off" spellcheck="false">
 </div>
 {% endblock %}

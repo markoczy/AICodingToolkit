@@ -5,7 +5,8 @@
 // version hash; a kept form whose question is gone stays with a note and can't be sent. When a page fetch fails,
 // the page retries only after a pause instead of on every poll. The keyword search filters the cards in place:
 // every word of the query must occur (case-insensitive) in a card's data-search text, which the server builds
-// from the task's id, title and sections. The plan view has nothing to refresh. The header's toggle switches
+// from the task's id, title and sections; Enter on a task number (123 or T123) opens that task, wherever it is and
+// whatever the filters show. The plan view has nothing to refresh. The header's toggle switches
 // between the dark and the light theme and keeps the choice in localStorage (base.html applies it on load).
 (function () {
   var body = document.body;
@@ -42,6 +43,27 @@
 
   function remember() {
     try { window.sessionStorage.setItem(SEARCH_KEY, search.value); } catch (e) {}
+  }
+
+  // Enter in the search field: a task number, with or without its prefix, opens the task's page. Anything else,
+  // and a number no task has, leaves the field as it is (the browser shows "No task ..." at the field).
+  function openTask() {
+    var query = search.value.trim();
+    if (!/^[a-z]*\d+$/i.test(query) || !search.dataset.locateUrl) { return; }
+    fetch(search.dataset.locateUrl + "?q=" + encodeURIComponent(query), {cache: "no-store"})
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (found) {
+        if (search.value.trim() !== query) { return; }
+        if (found && found.url) {
+          // The number was a jump, not a filter: the board is unfiltered when the user comes back.
+          try { window.sessionStorage.removeItem(SEARCH_KEY); } catch (e) {}
+          window.location.href = found.url;
+          return;
+        }
+        search.setCustomValidity("No task " + query);
+        search.reportValidity();
+      })
+      .catch(function () {});
   }
 
   function showNotice(kind, text, linkText, href, after) {
@@ -288,9 +310,10 @@
   if (search) {
     try { search.value = window.sessionStorage.getItem(SEARCH_KEY) || ""; } catch (e) {}
     search.parentElement.hidden = false;
-    search.addEventListener("input", function () { applySearch(); remember(); });
+    search.addEventListener("input", function () { search.setCustomValidity(""); applySearch(); remember(); });
     search.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { search.value = ""; applySearch(); remember(); }
+      if (e.key === "Escape") { search.value = ""; search.setCustomValidity(""); applySearch(); remember(); }
+      if (e.key === "Enter") { openTask(); }
     });
     applySearch();
   }

@@ -185,6 +185,24 @@ def find_task_files(root: str, task_id: str) -> list[tuple[str, str]]:
     return found
 
 
+def find_task_id(root: str, number: int, prefix: str = "") -> str | None:
+    """The id of the first task file in root (state order, then name) with this number, e.g. 51 -> `T051`; with a
+    prefix only an id that carries it."""
+    for state in STATES:
+        try:
+            names = sorted(os.listdir(os.path.join(root, state)))
+        except OSError:
+            continue
+        for name in names:
+            m = FILE_PATTERN.match(name)
+            if not m or not os.path.isfile(os.path.join(root, state, name)):
+                continue
+            id_prefix, digits = ID_PATTERN.match(m.group(1)).groups()
+            if int(digits) == number and prefix in ("", id_prefix):
+                return m.group(1)
+    return None
+
+
 def next_id(root: str, prefix: str) -> str:
     """One higher than the highest number of any task file of this prefix in any state folder; never reused."""
     highest = 0

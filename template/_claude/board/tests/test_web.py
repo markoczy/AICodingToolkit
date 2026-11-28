@@ -594,6 +594,21 @@ class TestApp:
         assert 'data-state="00-Conception"' in html
         assert 'id="search"' not in client.get(TASK_URL).get_data(as_text=True)
 
+    def test_a_task_number_in_the_search_field_is_located(self, client, root):
+        assert 'data-locate-url="/api/locate"' in client.get("/").get_data(as_text=True)
+        for query, source, task_id in (("1", "public", "T001"), ("T001", "public", "T001"), ("t2", "public", "T002"),
+                                       (" 002 ", "public", "T002"), ("p001", "private", "P001")):
+            response = client.get("/api/locate", query_string={"q": query})
+            assert response.get_json() == {"id": task_id, "url": f"/task/{source}/{task_id}"}, query
+        # The filters play no role, and the url follows the task to its file.
+        assert client.get("/task/public/T001").headers["Location"].endswith(TASK_URL)
+        for query in ("", "9", "X001", "T", "a task", "T001-a-task", "1.5", "-1", "1" * 10):
+            assert client.get("/api/locate", query_string={"q": query}).status_code == 404, query
+        # A task in a later state and with a longer number.
+        (root / "07-Done").mkdir(exist_ok=True)
+        (root / "07-Done" / "T1234-done.md").write_bytes(TASK.replace("T001", "T1234").encode())
+        assert client.get("/api/locate", query_string={"q": "1234"}).get_json()["id"] == "T1234"
+
     def test_search_field_is_not_part_of_the_filters_form(self, client):
         html = client.get("/").get_data(as_text=True)
         filters = re.search(r'<form class="filters.*?</form>', html, flags=re.DOTALL).group(0)
