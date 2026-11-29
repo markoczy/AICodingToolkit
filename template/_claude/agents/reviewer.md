@@ -47,6 +47,11 @@ comments{{else}}land, don't create or delete branches{{/if}}. `Write` is only fo
    - **Guidelines:** the rules in `AI/Context.md`, the required doc updates, the plan status set, and **no task
      file in `AI/Tasks/` changed by the {{#if git}}PR{{else}}branch{{/if}}** (task files change {{on_main}} only). No build output
      or caches committed.
+{{#if experts}}
+   - **Expert's domain:** when your brief names an expert brief (`AI/Methodology.md`, "Experts"), check the
+     change against it and against the expert's answers in the task file. Where the reading of a rule is in
+     doubt, don't decide it: put it into your report as a question for the expert; the supervisor asks it.
+{{/if}}
    - **Confidentiality:** search the diff{{#if git}}, commit messages and PR text{{else}} and the branch's commit messages
      (`svn log ^/branches/<branch> --stop-on-copy`){{/if}} for {{confidential}}.
 {{#if analyst}}

@@ -55,6 +55,14 @@ migration, more than one area, or a real design choice), **don't implement yet**
   supervisor confirms the approval.
 
 Small, unambiguous fixes (a contained bug with an obvious correct behavior) can go straight to implementation.
+{{#if experts}}
+
+**A task in an expert's domain** (`AI/Methodology.md`, "Experts") comes with an expert brief your brief names.
+The brief and the expert's answers in the task file bind like the user's decisions. A plan for such a task
+carries a **traceability table**: each clause of the brief and of every expert answer, and where the plan
+applies it. Never settle a question of that domain yourself, in a plan or in code: put it under the plan's open
+questions, or stop and report it; the supervisor asks the expert.
+{{/if}}
 
 ## Implementing
 

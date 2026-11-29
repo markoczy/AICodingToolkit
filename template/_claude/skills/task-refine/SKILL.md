@@ -12,6 +12,11 @@ description: Take a task from idea to 02-Ready - work out approach and acceptanc
 - `tb show <id> --full`. Read the related tasks and, briefly, the code area (or have the researcher{{#if analyst}}, analyst{{/if}} or
   executor look, if it's more than a few files).
 - From 00: `tb move <id> refinement`.
+{{#if experts}}
+- Does the task touch an expert's domain (`AI/Methodology.md`, "Experts"; in doubt it does)? Then follow the
+  `expert-ask` skill next to these steps: the expert brief before the approach is fixed and a plan is
+  commissioned, the plan check before the plan's questions go to the user.
+{{/if}}
 
 ## 2. Work out the solution
 

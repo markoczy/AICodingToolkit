@@ -482,6 +482,216 @@ class TestUpgrade:
         assert (project / self.AGENT).is_file()
 
 
+EXPERTS = [{"name": "Expert", "domain": "a definition, threshold or unit of the pricing method"},
+           {"name": "Legal", "domain": "licence texts and what may be shipped", "folder": "doc/Legal"}]
+
+
+class TestExperts:
+    """The `experts` answer: the project side in the build, and the home of an expert session (`--expert`)."""
+
+    @staticmethod
+    def answers(vcs="git", experts=EXPERTS) -> dict:
+        answers = build.example_answers(vcs)
+        answers["experts"] = [dict(e) for e in experts]
+        return answers
+
+    @staticmethod
+    def texts(out: Path) -> dict:
+        return {path.relative_to(out).as_posix(): path.read_text(encoding="utf-8")
+                for path in out.rglob("*") if path.suffix in (".md", ".json") and "/board/" not in path.as_posix()
+                and path.name not in ("harness-answers.json", "harness.json", "harness-changelog.md")}
+
+    @pytest.mark.parametrize("vcs", ["git", "svn"])
+    def test_a_project_without_experts_has_no_trace_of_them(self, tmp_path, vcs):
+        answers = build.example_answers(vcs)
+        assert answers["experts"] == []
+        old = dict(answers)
+        del old["experts"]                                         # an answers file from before the question
+        build.build(answers, tmp_path / "a")
+        build.build(old, tmp_path / "b")
+        assert self.texts(tmp_path / "a") == self.texts(tmp_path / "b")
+        for rel, text in self.texts(tmp_path / "a").items():
+            if rel != "SETUP.md":                                  # it says how a project gets an expert
+                assert "expert" not in text.lower(), rel
+        assert not (tmp_path / "a/.claude/skills/expert-ask").exists()
+        board = json.loads((tmp_path / "a/.claude/board/board.json").read_text(encoding="utf-8"))
+        assert board["people"] == build.context(answers)["people"]
+
+    @pytest.mark.parametrize("vcs", ["git", "svn"])
+    @pytest.mark.parametrize("count", [1, 2])
+    def test_the_project_side(self, tmp_path, vcs, count):
+        answers = self.answers(vcs, EXPERTS[:count])
+        out = tmp_path / "out"
+        build.build(answers, out)
+        completed = json.loads((out / build.ANSWERS).read_text(encoding="utf-8"))
+        assert completed["experts"][0] == dict(EXPERTS[0], folder="AI/Experts/Expert")
+        board = json.loads((out / ".claude/board/board.json").read_text(encoding="utf-8"))
+        people = build.context(answers)["people"]
+        assert board["people"] == people + [e["name"] for e in EXPERTS[:count]]
+        assert board["default_owner"] == people[0]
+        methodology = (out / "AI/Methodology.md").read_text(encoding="utf-8")
+        assert "\n### Experts\n" in methodology and "| **expert** |" in methodology
+        assert "| `Expert` | a definition, threshold or unit of the pricing method | `AI/Experts/Expert/` |" \
+            in methodology
+        assert ("| `Legal` | licence texts and what may be shipped | `doc/Legal/` |" in methodology) == (count == 2)
+        target = "Expert" if count == 1 else "<expert>"             # one expert: commands name it
+        assert f"tb ask <id> --to {target} " in methodology
+        skill = (out / ".claude/skills/expert-ask/SKILL.md").read_text(encoding="utf-8")
+        assert skill.startswith("---\nname: expert-ask\n") and f"--to {target} " in skill
+        assert ("`Expert`, `Legal`" in skill) == (count == 2)
+        for rel in ("AI/SupervisorHandover.md", ".claude/skills/supervisor/SKILL.md"):
+            assert "## Waiting on the expert" in (out / rel).read_text(encoding="utf-8"), rel
+        for rel in (".claude/skills/task-refine/SKILL.md", ".claude/skills/task-delegate/SKILL.md",
+                    ".claude/agents/executor.md", ".claude/agents/reviewer.md"):
+            assert "expert" in (out / rel).read_text(encoding="utf-8"), rel
+        manifest = json.loads((out / build.MANIFEST).read_text(encoding="utf-8"))
+        assert ".claude/skills/expert-ask/SKILL.md" in manifest["files"]
+
+    def test_the_board_takes_an_expert_as_a_person(self, tmp_path):
+        out = tmp_path / "out"
+        build.build(self.answers(), out)
+        script = ("import sys; sys.path.insert(0, '.claude/board')\n"
+                  "from taskboard.config import load_board_config\n"
+                  "config = load_board_config('.claude/board/board.json', with_local=False)\n"
+                  "print(config['people'], config['default_owner'])\n")
+        done = subprocess.run([sys.executable, "-c", script], cwd=out, capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        assert done.stdout.strip() == "['Aleistar', 'Expert', 'Legal'] Aleistar"
+
+    @pytest.mark.parametrize("experts, message", [
+        ("Expert", "experts: expected a list"),
+        (["Expert"], r"experts\[0\]: expected \{name, domain, folder\}"),
+        ([{"name": "Expert", "domain": "x", "home": "/tmp"}], r"experts\[0\]: expected \{name, domain, folder\}"),
+        ([{"name": "Two Words", "domain": "x"}], r"experts\[0\]: name must be one word"),
+        ([{"name": "Aleistar", "domain": "x"}], "the name Aleistar is taken"),
+        ([{"name": "Reviewer", "domain": "x"}], "the name Reviewer is taken"),
+        ([{"name": "A", "domain": "x"}, {"name": "A", "domain": "y", "folder": "b"}], r"experts\[1\]: the name A"),
+        ([{"name": "A", "domain": " "}], r"experts\[0\]: domain must be one line"),
+        ([{"name": "A", "domain": "x | y"}], r"experts\[0\]: domain must be one line"),
+        ([{"name": "A", "domain": "x\ny"}], r"experts\[0\]: domain must be one line"),
+        ([{"name": "A", "domain": "x", "folder": "../out"}], r"experts\[0\]: folder must be a path inside"),
+        ([{"name": "A", "domain": "x", "folder": "/abs"}], r"experts\[0\]: folder must be a path inside"),
+        ([{"name": "A", "domain": "x", "folder": "f"}, {"name": "B", "domain": "y", "folder": "f"}],
+         r"experts\[1\]: the folder f belongs to another expert"),
+    ])
+    def test_invalid_experts(self, experts, message):
+        answers = build.example_answers("git")
+        answers["experts"] = experts
+        with pytest.raises(build.BuildError, match=message):
+            build.validate(answers)
+
+    def test_an_expert_cannot_carry_a_name_of_people(self):
+        answers = build.example_answers("svn")                      # multi-user: Aleistar and Robin
+        answers["experts"] = [{"name": "Robin", "domain": "x"}]
+        with pytest.raises(build.BuildError, match="the name Robin is taken"):
+            build.validate(answers)
+
+    @pytest.fixture
+    def project(self, tmp_path):
+        out = tmp_path / "project"
+        build.build(self.answers(), out)
+        return out
+
+    @pytest.mark.parametrize("vcs", ["git", "svn"])
+    def test_a_new_home(self, tmp_path, vcs):
+        project, home, clone = tmp_path / "project", tmp_path / "home", tmp_path / "clone"
+        build.build(self.answers(vcs), project)
+        report = build.expert_home(project, "Legal", home, clone)
+        assert "CLAUDE.md: written" in report and "(no harness there yet" in report
+        text = (home / "CLAUDE.md").read_text(encoding="utf-8")
+        assert text.startswith(f"# {build.context(self.answers(vcs))['project']}: Legal (expert session)\n")
+        assert "This expert answers everything that touches: licence texts and what may be shipped." in text
+        assert len(build.EXPERT_BLOCK.findall(text)) == 1 and text.endswith("<!-- harness:expert end -->\n")
+        assert "{{" not in text and "\r" not in text
+        assert f"| `{home.as_posix()}` | this session's home" in text
+        assert f"| `{project.as_posix()}` | the supervisor's checkout" in text
+        assert f"`cd {clone.as_posix()} && python .claude/board/tb.py watch --for Legal --no-server --hold 0" in text
+        assert "--answered-by Legal --by Legal --waiting supervisor" in text and "`doc/Legal/briefs/<id>.md`" in text
+        assert ("git push" in text) == (vcs == "git") and ("svn commit" in text) == (vcs == "svn")
+        assert f"AI Coding Toolkit {build.toolkit_version()} for the expert Legal" in text
+
+    def test_an_update_replaces_only_the_block(self, project, tmp_path):
+        home, clone = tmp_path / "home", tmp_path / "clone"
+        build.expert_home(project, "Expert", home, clone)
+        path = home / "CLAUDE.md"
+        text = path.read_text(encoding="utf-8")
+        assert "unchanged" in build.expert_home(project, "Expert", home, clone)
+        mine = text.replace("1. (to be written with the user)", "1. The standard wins.")
+        mine = build.EXPERT_BLOCK.sub("<!-- harness:expert begin: an older one -->\nold\n"
+                                      "<!-- harness:expert end -->\n", mine) + "\n## My notes\n- keep\n"
+        path.write_text(mine, encoding="utf-8")
+        (clone / ".claude/board").mkdir(parents=True)
+        (clone / ".claude/board/tb.py").write_text("", encoding="utf-8")
+        report = build.expert_home(project, "Expert", home, clone, python="/opt/venv/bin/python")
+        assert "generated block replaced, the rest kept" in report and "no harness there yet" not in report
+        new = path.read_text(encoding="utf-8")
+        assert "1. The standard wins." in new and new.endswith("\n## My notes\n- keep\n")
+        assert "an older one" not in new and "`tb` = `/opt/venv/bin/python .claude/board/tb.py`" in new
+
+    def test_an_existing_file_keeps_every_line(self, project, tmp_path):
+        home = tmp_path / "home"
+        home.mkdir()
+        (home / "CLAUDE.md").write_text("# My expert\n\nOld rules.", encoding="utf-8")
+        report = build.expert_home(project, "Expert", home, tmp_path / "clone")
+        assert "generated block added at the end of the existing file" in report
+        text = (home / "CLAUDE.md").read_text(encoding="utf-8")
+        assert text.startswith("# My expert\n\nOld rules.\n\n<!-- harness:expert begin")
+        assert "(expert session)" not in text                       # no second skeleton
+
+    def test_a_python_of_the_main_checkout_is_named_by_its_full_path(self, tmp_path):
+        answers = self.answers()
+        answers["python"] = "venv/bin/python"
+        project = tmp_path / "project"
+        build.build(answers, project)
+        build.expert_home(project, "Expert", tmp_path / "home", tmp_path / "clone")
+        text = (tmp_path / "home/CLAUDE.md").read_text(encoding="utf-8")
+        assert f"`tb` = `{project.as_posix()}/venv/bin/python .claude/board/tb.py`" in text
+
+    def test_refusals(self, project, tmp_path):
+        home, clone = tmp_path / "home", tmp_path / "clone"
+        for args, message in (
+                ((tmp_path / "nothing", "Expert", home, clone), "no .claude folder"),
+                ((project, "Nobody", home, clone), r"Nobody is not one of the experts .*\(Expert, Legal\)"),
+                ((project, "Expert", project / "AI/home", clone), "lies in the project's checkout"),
+                ((project, "Expert", clone / "home", clone), "lies in the expert's checkout"),
+                ((project, "Expert", tmp_path, clone), "the project's checkout .* lies in the home"),
+                ((project, "Expert", home, home / "clone"), "the expert's checkout .* lies in the home"),
+                ((project, "Expert", home, project / "clone"), "must be a folder of its own"),
+                ((project, "Expert", home, clone, tmp_path / "none.json"), "none.json not found")):
+            with pytest.raises(build.BuildError, match=message):
+                build.expert_home(*args)
+        assert not home.exists()
+        path = tmp_path / "two" / "CLAUDE.md"
+        path.parent.mkdir()
+        block = "<!-- harness:expert begin -->\nx\n<!-- harness:expert end -->\n"
+        path.write_text(block + block, encoding="utf-8")
+        with pytest.raises(build.BuildError, match="more than one generated block"):
+            build.expert_home(project, "Expert", path.parent, clone)
+
+    def test_an_expert_is_added_through_the_upgrade_then_gets_its_home(self, tmp_path):
+        project, home, clone = tmp_path / "project", tmp_path / "home", tmp_path / "clone"
+        build.build(build.example_answers("git"), project)
+        answers = json.loads((project / build.ANSWERS).read_text(encoding="utf-8"))
+        answers["experts"] = [dict(EXPERTS[0])]
+        (project / build.ANSWERS).write_text(json.dumps(answers), encoding="utf-8")
+        with pytest.raises(build.BuildError, match="Expert is not in the people of .* run the upgrade"):
+            build.expert_home(project, "Expert", home, clone)
+        report = build.upgrade(project, apply=True)
+        assert TestUpgrade.group(report, "add") == [".claude/skills/expert-ask/SKILL.md"]
+        assert ".claude/board/board.json" in TestUpgrade.group(report, "replace")
+        assert "AI/Methodology.md" in TestUpgrade.group(report, "replace")
+        assert TestUpgrade.group(report, "own") == ["AI/SupervisorHandover.md"]
+        assert not TestUpgrade.group(report, "merge")
+        script = Path(build.__file__)
+        done = subprocess.run([sys.executable, str(script), "--expert", "Expert", "--project", str(project),
+                               "--home", str(home), "--clone", str(clone)], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        assert "CLAUDE.md: written" in done.stdout and (home / "CLAUDE.md").is_file()
+        done = subprocess.run([sys.executable, str(script), "--expert", "Expert", "--project", str(project)],
+                              capture_output=True, text=True)
+        assert done.returncode == 2 and "--expert needs --project, --home and --clone" in done.stderr
+
+
 def _frontmatter(path: Path) -> dict:
     lines = path.read_text(encoding="utf-8").split("\n---\n")[0].splitlines()[1:]
     return dict(line.split(": ", 1) for line in lines)

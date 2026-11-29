@@ -104,6 +104,13 @@ deleted. A file edited here stays: when the toolkit changed it as well, its new 
 run lists the ones still there as pending). `AI/Context.md` and `AI/SupervisorHandover.md` are never replaced;
 the handover gets one line that tells the supervisor which entries of `.claude/harness-changelog.md` (the
 toolkit's changelog, part of the harness) to read. The toolkit's `/harness-update` skill does all of this.
+
+### Adding an expert
+
+An expert is an independent session outside this checkout that answers the board's questions of one domain
+from its own sources{{#if experts}} (`AI/Methodology.md`, "Experts"){{/if}}. The toolkit's `/make-expert` skill adds one to this project:
+it records the expert in the answers, updates this harness, makes the expert's own checkout and writes its
+home folder.
 Then do the changelog's upgrade steps, run the board's tests and commit{{#if svn}} (`svn add` and `svn rm` what the report
 lists as added and deleted){{/if}}.
 

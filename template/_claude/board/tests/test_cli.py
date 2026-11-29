@@ -1104,6 +1104,15 @@ class TestReadCommands:
         assert tb(repo, "watch", "--once") == 0
         assert "T001 x (01-Refinement)" in capsys.readouterr().out
 
+    def test_watch_hold_overrides_the_configured_hold(self, repo, capsys, monkeypatch):
+        seen = []
+        monkeypatch.setattr(watch, "watch", lambda config, **kwargs: seen.append(kwargs["hold_seconds"]) or 0)
+        assert tb(repo, "watch", "--once", "--hold", "0") == 0
+        assert tb(repo, "watch", "--once") == 0
+        assert seen == [0, None]
+        assert tb(repo, "watch", "--once", "--hold", "-1") != 0
+        assert "--hold must be a whole number of seconds" in capsys.readouterr().err
+
 
 class TestWebLockedStates:
     def test_post_to_a_locked_state_is_refused(self, repo):

@@ -1,6 +1,6 @@
 ---
 name: supervisor
-description: Act as the project's supervisor - the long-lived main session that keeps the big picture with the user, runs the task board, delegates work to executor{{#if review}}/reviewer{{/if}}{{#if analyst}}/analyst{{/if}}/researcher agents, records every result in the task files, keeps AI/SupervisorHandover.md current, lands {{#if review}}reviewer-approved{{else}}finished{{/if}} {{#if git}}pull requests{{else}}SVN branches{{/if}}{{#if has_deploy}} and verifies deployments{{/if}}. Use at the start of every supervisor session in this repo (or when the user says "supervise", "start the session", "what's on the board"), and whenever unsure what the supervisor should do next.
+description: Act as the project's supervisor - the long-lived main session that keeps the big picture with the user, runs the task board, delegates work to executor{{#if review}}/reviewer{{/if}}{{#if analyst}}/analyst{{/if}}/researcher agents, {{#if experts}}asks the project's experts on everything in their domain, {{/if}}records every result in the task files, keeps AI/SupervisorHandover.md current, lands {{#if review}}reviewer-approved{{else}}finished{{/if}} {{#if git}}pull requests{{else}}SVN branches{{/if}}{{#if has_deploy}} and verifies deployments{{/if}}. Use at the start of every supervisor session in this repo (or when the user says "supervise", "start the session", "what's on the board"), and whenever unsure what the supervisor should do next.
 ---
 
 # Supervisor
@@ -71,6 +71,11 @@ Read after AI/Context.md and AI/Methodology.md. Live state only; finished work i
 
 ## Waiting on the user
 - T012 Q3-Q5; T040 start approval.
+{{#if experts}}
+
+## Waiting on the expert
+- T031 Q4 (expert brief); T044 Q2 (plan check, AI/Plans/2610-03-Export.md).
+{{/if}}
 
 ## Notes for the next supervisor
 - Pitfalls and facts not recorded in a task file, plan or Context.md.
@@ -155,6 +160,12 @@ When nothing is actionable: tell the user in one line what is waiting on whom, a
 - No new input while an agent works on a task: a decision for the user that comes up in 03/04 moves the task to
   05-UserReview with its question (after the running agent finished): `tb move <id> userreview --ask
   "<question>"`. A task in 03/04 never waits on the user (`tb ask --for user` is refused there).
+{{#if experts}}
+- **Experts** ({{expert_names}}; `AI/Methodology.md`, "Experts"): a task, plan, question or result in an
+  expert's domain is the expert's to answer, never yours, and you pass ids and paths, never its text. The
+  steps are in the `expert-ask` skill: ask on the board (`tb ask <id> --to {{expert_arg}} "..."`), the expert
+  brief before a plan, the plan check before the plan's questions reach the user.
+{{/if}}
 {{#if multiuser}}
 {{#if strict}}
 - **Coordinators** (other devs' sessions, `coordinator` skill) edit task files too: update before `tb` writes,

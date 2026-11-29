@@ -7,6 +7,49 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.5.0 - 2026-11-29
+
+Experts. A project can have one or more experts: independent Claude sessions outside every checkout, each
+answering the board's questions of one domain from its own sources. An expert is a person on the board; the
+supervisor asks it instead of answering a question of that domain itself. The toolkit's `/make-expert` skill
+adds an expert to a running project: the answer `experts`, this update, the expert's own checkout and its home
+folder (`python build/build.py --expert <name> --project <project> --home <folder> --clone <folder>`). A
+project without experts builds as before, apart from the watcher option below and a paragraph in `SETUP.md`.
+
+- `tb watch --hold S` overrides `watch.hold_seconds` for one watcher (an expert's watcher runs with `--hold 0`).
+
+**For the agents**
+
+- None in a project without experts.
+- With experts (`AI/Methodology.md`, "Experts", has the table of experts and domains):
+  - Supervisor: never answers or recommends on anything in an expert's domain; asks on the board (`tb ask <id>
+    --to <name>`), passes ids and paths and never the expert's text, waits for the expert brief before a plan
+    is commissioned and for the plan check before a plan's questions reach the user, and keeps "Waiting on the
+    expert" in the handover. The steps are in the new `expert-ask` skill.
+  - Executor: a task in an expert's domain is planned from the expert brief the delegation names, with a
+    traceability table; a question of that domain is never settled in a plan or in code.
+  - Reviewer: checks the change against the expert brief; a rule whose reading is in doubt goes into the report
+    as a question for the expert.
+
+**Upgrade steps**
+
+- None for a project without experts.
+- A project that gets its first expert: add the section `## Waiting on the expert` to
+  `AI/SupervisorHandover.md` (the handover is the project's own file; its new template is offered as a
+  candidate). `/make-expert` does it.
+- A project that already runs an expert by its own rules (a second person in `people`, rules in
+  `AI/Context.md`, a skill of its own): record the expert in `experts` with the folder it already uses, then
+  remove from `AI/Context.md` and from the project's own skill what "Experts" in `AI/Methodology.md` and
+  `expert-ask` now say, and keep there only what is the project's own (further gates, its file names). Write
+  the expert's home with `--expert`: an existing `CLAUDE.md` keeps every line and gets the generated role as a
+  block at its end; go through the old text against it. A launcher the expert used for a shorter hold time is
+  replaced by `tb watch --for <name> --no-server --hold 0`.
+
+**Settings**
+
+- `experts`: default `[]`. A list of `{name, domain, folder}`; `folder` defaults to `AI/Experts/<name>`. The
+  names join the board's `people`. An answers file from before has no such key and builds without experts.
+
 ## 1.4.0 - 2026-11-28
 
 The web board's search field opens a task directly: a task number with or without its prefix (`123`, `T123`) and

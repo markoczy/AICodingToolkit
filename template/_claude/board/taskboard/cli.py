@@ -20,8 +20,8 @@ import threading
 from datetime import date
 
 from . import textedit, workflow
-from .config import (BoardConfigError, check_idle_minutes, check_update_seconds, load_board_config, local_path_of,
-                     schema_of, validate_local)
+from .config import (BoardConfigError, check_hold_seconds, check_idle_minutes, check_update_seconds,
+                     load_board_config, local_path_of, schema_of, validate_local)
 from .model import (FILE_PATTERN, STATES, check_tasks, effective_owner, filter_board, format_board, is_id,
                     latest_owner_decision, load_tasks, parse_task, task_ids)
 from .store import (apply_edit, atomic_write, content_hash, find_task_files, main_branch_block, move_file,
@@ -924,6 +924,9 @@ def cmd_watch(config: dict, args) -> int:
     update_seconds = None
     if args.update_seconds is not None:
         update_seconds = check_update_seconds(args.update_seconds, "--update-seconds")
+    hold_seconds = None
+    if args.hold is not None:
+        hold_seconds = check_hold_seconds(args.hold, "--hold")
     session_guard = None
     if not args.once and not args.no_parent_check:
         chain = ancestors()
@@ -933,7 +936,8 @@ def cmd_watch(config: dict, args) -> int:
             print("note: the parent processes could not be determined; the watcher won't stop with its session",
                   flush=True)
     return watch(config, start_server=not args.no_server, quiet_seconds=args.quiet, once=args.once,
-                 update=not args.no_update, update_seconds=update_seconds, guard=session_guard, person=person)
+                 update=not args.no_update, update_seconds=update_seconds, guard=session_guard, person=person,
+                 hold_seconds=hold_seconds)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1099,6 +1103,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-server", action="store_true", help="don't start the web board")
     p.add_argument("--port", type=int, help="the board's port instead of board.json port (passed to tb serve)")
     p.add_argument("--quiet", type=float, help="seconds without further input before reporting")
+    p.add_argument("--hold", type=int, help="seconds since a batch's first input before reporting (default "
+                                            "watch.hold_seconds; 0 = no hold)")
     p.add_argument("--once", action="store_true", help="report pending input once and exit (no waiting)")
     p.add_argument("--no-parent-check", action="store_true", help="keep running when the session (the parent "
                                                                   "processes) that started the watcher ends")

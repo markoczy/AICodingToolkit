@@ -23,6 +23,7 @@ python build/build.py --answers answers.json --out out/myproject --zip dist/mypr
 ```
 
 `python build/build.py --upgrade <project>` brings a built harness to the current version (see "Versions").
+`/make-expert` adds an expert to a project that runs the harness (see "Experts").
 `python build/build.py --questions` prints the question schema, `--check answers.json` validates answers and
 prints the derived template context.
 
@@ -40,7 +41,31 @@ prints the derived template context.
 | `quality` | a preset for the two settings below: `thorough` (the default: extensive tests, code review), `balanced` (medium tests, code review), `simple` (low tests, no code review; a finished task lands at once and most tokens go into the implementation) |
 | advanced: `testing` | the level of `AI/Testing.md`, the testing manifesto the executors and the reviewer read: `extensive` (every behavior change has a test), `medium` (logic and bug fixes), `low` (only where a mistake would be costly or silent), `off` (no new tests; existing ones keep passing). At every level the hand-back names the evidence: the test result, or what was run and seen. The rule lives only there; the executor, the reviewer and `AI/Context.md` point to it |
 | advanced: `review` | `true`: a reviewer agent checks every task in 04-CodeReview before it lands. `false`: no reviewer agent; `board.json` gets a `type_rules` entry per task type that takes 04 out of its path (03 -> 06/07 allowed), the web board hides the empty column, the supervisor lands a finished task from 03 and moves it to 05-UserReview only when something is open; Methodology and the supervisor, task-delegate and task-land skills render the other flow |
+| advanced: `experts` | the project's experts (see "Experts"); not asked at setup, `/make-expert` adds them one by one |
 | advanced: `compact_window`, `agent_compact_window`, `idle_compact_tokens`, `deny_tools`, `executor_deny_tools`, `watch_quiet_seconds`, `watch_hold_seconds`, `watch_update_seconds`, `board_idle_minutes`, `reload_budget_bytes` | the compaction window and idle compaction in `settings.json` (every session re-reads its whole context at each turn, so the window is the main cost lever), the agents' own, lower window (`autoCompactWindow` in the agent definitions), the tools removed from every session (`permissions.deny`) and from the executors (`disallowedTools`) because every request carries each tool's definition, the watcher timings (quiet and hold seconds) and the reload budget in `board.json`; the skill shows them as one table with their defaults at the end and asks for an OK |
+
+## Experts
+
+An expert is an independent Claude session that owns the reading of one domain (a methodology, a standard, a
+body of documents). It runs in a home folder outside every checkout, with its own sources and its own context,
+and is a person on the project's board: the supervisor asks it (`tb ask <id> --to <name>`) instead of answering
+a question of that domain itself, and the expert answers in full from a checkout of its own. A project can
+have several experts, one per domain.
+
+- **The project side** comes from the answer `experts` (a list of `{name, domain, folder}`): the experts join
+  the board's `people`, `AI/Methodology.md` gets the role, the table of domains and the rules ("Experts": ids
+  and paths instead of text, fact and decision answers, the expert brief before a plan, the plan check before
+  a plan's questions reach the user), the `expert-ask` skill carries the supervisor's steps, and the
+  supervisor, refinement and delegation skills and the executor and reviewer definitions point to it. Without
+  experts none of this is in the build.
+- **The expert side** is `expert/`: `python build/build.py --expert <name> --project <project> --home <folder>
+  --clone <folder>` writes `<home>/CLAUDE.md`. `own.md` is the skeleton of the expert's own rules (domain rules,
+  sources, style), written once; `home.md` is the role (places, session start, the watcher, answering, the
+  brief, the expert's folder in the repository), a marked block that a later run replaces while every other
+  line of the file stays. Both are rendered with the project's context plus `expert_name`, `expert_domain`,
+  `expert_folder`, `home`, `checkout`, `clone`, `tb` and `toolkit_version`.
+- **`/make-expert`** (`.claude/skills/make-expert/`) does the whole thing for one expert: the questions, the
+  answers file and the project's update, the expert's own checkout with `tb me <name>`, the home.
 
 ## Versions
 
@@ -98,8 +123,10 @@ template/             the harness, with {{...}} tags in the rendered files (.md,
   CLAUDE.md, SETUP.md, harness.gitignore (git), svn-ignore.txt (svn)
   AI/                 Context.md (skeleton), Methodology.md, SupervisorHandover.md, Plans/, Tasks/
   _claude/            settings.json, hooks/reload.py, agents/, skills/, board/ (tb), svn/ (sv, svn only); becomes .claude/ in the build
+expert/               the home of an expert session: own.md (skeleton, written once), home.md (the role, a replaceable block)
 .claude/skills/harness-setup/   the skill that asks and builds
 .claude/skills/harness-update/  the skill that brings a project's harness to the current version
+.claude/skills/make-expert/     the skill that adds an expert to a project
 dist/                 generated zips (ignored)
 ```
 

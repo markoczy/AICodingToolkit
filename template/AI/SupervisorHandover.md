@@ -12,6 +12,11 @@ finished work removed (rules: `AI/Methodology.md`, "Context management").
 
 ## Waiting on the user
 - Nothing.
+{{#if experts}}
+
+## Waiting on the expert
+- Nothing.
+{{/if}}
 
 ## Notes for the next supervisor
 - Pitfalls and facts not recorded in a task file, plan or Context.md go here, one line each; drop a line once

@@ -21,7 +21,7 @@
     }
   },
   "roles": {{roles_json}},
-  "people": {{people_json}},
+  "people": {{board_people_json}},
   "default_owner": "{{user}}",
   "host": "127.0.0.1",
   "port": {{port}},

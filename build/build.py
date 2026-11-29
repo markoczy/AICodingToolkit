@@ -8,6 +8,8 @@ Build a project-specific AI coding harness from the templates in `template/`.
     python build/build.py --check answers.json     # validate answers, print the derived context, build nothing
     python build/build.py --upgrade <project> [--answers answers.json] [--apply]
                                                    # bring a built harness to this version (a report without --apply)
+    python build/build.py --expert <name> --project <project> --home <folder> --clone <folder> [--python <cmd>]
+                                                   # write the home of one of the project's experts (`expert/`)
 
 Standard library only, Python 3.10+.
 
@@ -40,6 +42,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE_DIR = ROOT / "template"
+EXPERT_DIR = ROOT / "expert"           # the home of an expert session: own.md once, home.md as a replaceable block
 QUESTIONS_FILE = Path(__file__).resolve().parent / "questions.json"
 VERSION_FILE = ROOT / "VERSION"
 CHANGELOG_FILE = ROOT / "CHANGELOG.md"
@@ -63,6 +66,8 @@ PATH_CONDITIONS = [
     (".claude/skills/coordinator/**", "multiuser"),
     (".claude/agents/analyst.md", "analyst"),
     (".claude/agents/reviewer.md", "review"),
+    (".claude/skills/expert-ask", "experts"),
+    (".claude/skills/expert-ask/**", "experts"),
     ("harness.gitignore", "git"),
     (".claude/board/gitignore", "git"),
     ("svn-ignore.txt", "svn"),
@@ -186,6 +191,45 @@ def _default(question: dict, answers: dict):
     return default
 
 
+EXPERT_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+EXPERT_FOLDER = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9][A-Za-z0-9._-]*)*")
+EXPERT_KEYS = {"name", "domain", "folder"}
+# What a task file may name as a role (context(): `roles`); a person on the board must not carry one of them.
+ROLE_NAMES = {"user", "supervisor", "executor", "reviewer", "researcher", "analyst"}
+
+
+def _experts(value, answers: dict) -> tuple:
+    """The `experts` answer completed (each entry gets its folder) and the problems found in it."""
+    if not isinstance(value, list):
+        return value, ["experts: expected a list of {name, domain, folder}"]
+    people = [answers.get("user_name")] + list(answers.get("people") or [])
+    result, problems, names, folders = [], [], set(), set()
+    for index, entry in enumerate(value):
+        where = f"experts[{index}]"
+        if not isinstance(entry, dict) or set(entry) - EXPERT_KEYS:
+            problems.append(f"{where}: expected {{name, domain, folder}}")
+            continue
+        name, domain = entry.get("name"), entry.get("domain")
+        folder = entry.get("folder") or (f"AI/Experts/{name}" if isinstance(name, str) else "")
+        if not isinstance(name, str) or not EXPERT_NAME.fullmatch(name):
+            problems.append(f"{where}: name must be one word (letters, digits, '-', '_'), got {name!r}")
+            continue
+        if name in people or name.lower() in ROLE_NAMES or name in names:
+            problems.append(f"{where}: the name {name} is taken (a person, a role or another expert)")
+        if not isinstance(domain, str) or not domain.strip() or "\n" in domain or "|" in domain or "{{" in domain:
+            problems.append(f"{where}: domain must be one line of text without '|'")
+            domain = ""
+        if not isinstance(folder, str) or not EXPERT_FOLDER.fullmatch(folder) or ".." in folder.split("/"):
+            problems.append(f"{where}: folder must be a path inside the repository (letters, digits, '.', '_', "
+                            f"'-', '/'), got {folder!r}")
+        elif folder in folders:
+            problems.append(f"{where}: the folder {folder} belongs to another expert")
+        names.add(name)
+        folders.add(folder)
+        result.append({"name": name, "domain": domain.strip(), "folder": folder})
+    return result, problems
+
+
 def validate(answers: dict) -> dict:
     """Return the answers completed with defaults; raise BuildError on a missing or invalid one."""
     result = dict(answers)
@@ -200,7 +244,7 @@ def validate(answers: dict) -> dict:
             if default is None and question.get("required", True):
                 problems.append(f"{qid}: missing ({question['prompt']})")
                 continue
-            result[qid] = default
+            result[qid] = list(default) if isinstance(default, list) else default
         value = result[qid]
         kind = question["type"]
         if kind == "choice":
@@ -230,6 +274,9 @@ def validate(answers: dict) -> dict:
                 problems.append(f"{qid}: expected a list of words")
             elif question.get("pattern") and any(not re.fullmatch(question["pattern"], item) for item in value):
                 problems.append(f"{qid}: every entry must match {question['pattern']}")
+        elif kind == "experts":
+            result[qid], found = _experts(value, result)
+            problems += found
         elif kind == "text":
             if not isinstance(value, str):
                 problems.append(f"{qid}: expected text")
@@ -297,6 +344,7 @@ def context(answers: dict) -> dict:
     roles = ["user", "supervisor", "executor", "reviewer", "researcher"] + (["analyst"] if a["analyst"] else [])
     primary, accent = a["color_primary"].lower(), a["color_accent"].lower()
     review, testing = bool(a["review"]), a["testing"]
+    experts = a["experts"]
 
     ctx = {
         # flags
@@ -321,6 +369,14 @@ def context(answers: dict) -> dict:
         "dev": others[0] if others else "Robin",   # a second person for examples
         "people": people,
         "people_json": json.dumps(people),
+        # experts: independent sessions that answer one domain's questions; each is a person on the board
+        "experts": bool(experts),
+        "one_expert": len(experts) == 1,
+        "expert": experts[0]["name"] if experts else "Expert",   # a name for examples
+        "expert_arg": experts[0]["name"] if len(experts) == 1 else "<expert>",   # in a command line
+        "expert_names": ", ".join(f"`{e['name']}`" for e in experts),
+        "experts_table": "\n".join(f"| `{e['name']}` | {e['domain']} | `{e['folder']}/` |" for e in experts),
+        "board_people_json": json.dumps(people + [e["name"] for e in experts]),
         "roles_json": json.dumps(roles),
         "roles_list": " | ".join(roles),
         "types_json": json.dumps(types),
@@ -713,6 +769,89 @@ def upgrade(project: Path, answers_path: Path | None = None, apply: bool = False
     return "\n".join(lines) + "\n"
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# The home of an expert session
+
+EXPERT_FILE = "CLAUDE.md"
+EXPERT_BLOCK = re.compile(r"<!-- harness:expert begin\b.*?<!-- harness:expert end -->\r?\n?", re.DOTALL)
+
+
+def _inside(path: Path, folder: Path) -> bool:
+    return path == folder or folder in path.parents
+
+
+def expert_home(project: Path, name: str, home: Path, clone: Path, answers_path: Path | None = None,
+                python: str | None = None) -> str:
+    """
+    Write the home of the project's expert `name`: `<home>/CLAUDE.md`, the instructions Claude Code loads when a
+    session starts in that folder. The role is a generated block (expert/home.md); a new file gets the skeleton
+    of the expert's own rules above it (expert/own.md), an existing file keeps every line outside the block.
+    `clone` is the expert's own checkout of the project, made by the caller. Returns the report.
+    """
+    project, home, clone = project.resolve(), home.resolve(), clone.resolve()
+    if not (project / ".claude").is_dir():
+        raise BuildError(f"{project}: no .claude folder, not a project with a harness")
+    answers_path = answers_path or project / ANSWERS
+    if not answers_path.is_file():
+        raise BuildError(f"{answers_path} not found; pass the project's answers with --answers")
+    ctx = context(json.loads(answers_path.read_text(encoding="utf-8")))
+    expert = next((e for e in ctx["answers"]["experts"] if e["name"] == name), None)
+    if expert is None:
+        known = ", ".join(e["name"] for e in ctx["answers"]["experts"]) or "none"
+        raise BuildError(f"{name} is not one of the experts in {answers_path} ({known}); add it there and run "
+                         "the upgrade of the project first")
+    try:
+        people = json.loads((project / ".claude/board/board.json").read_text(encoding="utf-8")).get("people", [])
+    except (OSError, ValueError) as exc:
+        raise BuildError(f"{project}: the board's config cannot be read ({exc})") from exc
+    if name not in people:
+        raise BuildError(f"{name} is not in the people of {project}'s board.json: run the upgrade of the project "
+                         "first (--upgrade ... --apply), so the project knows the expert")
+    for folder, what in ((project, "the project's checkout"), (clone, "the expert's checkout")):
+        if _inside(home, folder):
+            raise BuildError(f"the home {home} lies in {what}; it must be outside every checkout")
+        if _inside(folder, home):
+            raise BuildError(f"{what} {folder} lies in the home {home}; the project's CLAUDE.md would load there")
+    if _inside(clone, project) or _inside(project, clone):
+        raise BuildError(f"the expert's checkout {clone} must be a folder of its own, outside {project}")
+    command = python or ctx["python"]
+    if not python and re.search(r"[/\\]", command) and not Path(command).is_absolute():
+        command = (project / command).as_posix()     # a virtual environment of the main checkout
+    ctx.update({
+        "toolkit_version": toolkit_version(),
+        "expert_name": name, "expert_name_upper": name.upper(), "expert_domain": expert["domain"].rstrip("."), "expert_folder": expert["folder"],
+        "home": home.as_posix(), "checkout": project.as_posix(), "clone": clone.as_posix(),
+        "tb": f"{command} .claude/board/tb.py",
+    })
+    block = render((EXPERT_DIR / "home.md").read_text(encoding="utf-8"), ctx, "expert/home.md")
+    target = home / EXPERT_FILE
+    if not target.exists():
+        text = render((EXPERT_DIR / "own.md").read_text(encoding="utf-8"), ctx, "expert/own.md") + block
+        done = "written (fill in the parts above the generated block with the user)"
+    else:
+        old = target.read_text(encoding="utf-8")
+        if len(EXPERT_BLOCK.findall(old)) > 1:
+            raise BuildError(f"{target} has more than one generated block; keep one and run this again")
+        if EXPERT_BLOCK.search(old):
+            text = EXPERT_BLOCK.sub(lambda match: block, old)
+            done = "unchanged" if text == old else "generated block replaced, the rest kept"
+        else:
+            text = old + ("" if old.endswith("\n") else "\n") + "\n" + block
+            done = ("generated block added at the end of the existing file: go through the text above it with "
+                    "the user, it may say the same thing differently")
+    home.mkdir(parents=True, exist_ok=True)
+    if not target.exists() or text != target.read_text(encoding="utf-8"):
+        with open(target, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+    lines = [f"Expert {name} of {ctx['project']} (toolkit {ctx['toolkit_version']})",
+             f"  {target}: {done}",
+             f"  checkout of the expert: {clone}" + ("" if (clone / ".claude/board/tb.py").is_file()
+                                                     else "  (no harness there yet: check the project out first)"),
+             f"  folder in the repository: {expert['folder']}/",
+             f"  tb: cd {ctx['clone']} && {ctx['tb']}"]
+    return "\n".join(lines) + "\n"
+
+
 def example_answers(vcs: str) -> dict:
     answers = {}
     for question in load_questions():
@@ -740,6 +879,13 @@ def main(argv=None) -> int:
     parser.add_argument("--upgrade", metavar="PROJECT", help="bring the harness in this project folder to this "
                         "toolkit's version: prints what would change and the changelog since the project's version")
     parser.add_argument("--apply", action="store_true", help="with --upgrade: change the files")
+    parser.add_argument("--expert", metavar="NAME", help="write the home of this expert of --project (one of the "
+                        "answers' experts): needs --home and --clone")
+    parser.add_argument("--project", help="with --expert: the project's main checkout")
+    parser.add_argument("--home", help="with --expert: the expert session's folder, outside every checkout")
+    parser.add_argument("--clone", help="with --expert: the expert's own checkout of the project")
+    parser.add_argument("--python", help="with --expert: the python command the expert runs tb with (default: the "
+                        "project's answer)")
     args = parser.parse_args(argv)
     try:
         if args.questions:
@@ -755,6 +901,12 @@ def main(argv=None) -> int:
             return 0
         if args.upgrade:
             sys.stdout.write(upgrade(Path(args.upgrade), Path(args.answers) if args.answers else None, args.apply))
+            return 0
+        if args.expert:
+            if not (args.project and args.home and args.clone):
+                parser.error("--expert needs --project, --home and --clone")
+            sys.stdout.write(expert_home(Path(args.project), args.expert, Path(args.home), Path(args.clone),
+                                         Path(args.answers) if args.answers else None, args.python))
             return 0
         if not args.answers or not args.out:
             parser.error("--answers and --out are required to build")

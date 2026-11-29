@@ -79,6 +79,9 @@ These apply to every session ({{#if multiuser}}supervisor and coordinator{{else}
 | **analyst** | agent (`.claude/agents/analyst.md`) | answers one data question by computing on a read-only data copy | writes to the repository or to real data |
 {{/if}}
 | **researcher** | agent (`.claude/agents/researcher.md`) | answers one reading-heavy question from docs, code and the web with a short sourced summary | writes to the repository |
+{{#if experts}}
+| **expert** | a separate long-lived Claude session with its own sources, in a folder outside every checkout; it reaches the board through a checkout of its own ({{main_ref}}) | answers the questions of its domain on the board, in full and under its name ({{expert_names}} in `people`); writes the expert brief of a task in its domain and checks its plan; keeps its own folder in the repository (see "Experts") | writes code or plans, starts agents, creates, moves or lands tasks, edits the handover |
+{{/if}}
 
 {{#if multiuser}}
 Only one supervisor runs at a time: {{user}}'s session. Other developers work with a **coordinator** session
@@ -163,6 +166,50 @@ The supervisor is defined by the `supervisor` skill (`.claude/skills/supervisor/
   impact and how to try it. A hand-back that leaves something open goes to the user instead (05-UserReview).{{/if}}
 - **Messages to the user are short and decision-first**: what is needed from them at the top, details below.
 
+{{#if experts}}
+### Experts
+
+An **expert** is an independent session that owns the reading of one domain. It runs outside every checkout,
+with its own sources and its own context, and is a person on the board (`people` in
+`.claude/board/board.json`): not a role, and not an agent the supervisor starts.
+
+| Expert | Domain: a task, plan, question or result is this expert's when it touches | Its folder |
+|---|---|---|
+{{experts_table}}
+
+In doubt it is the expert's. The supervisor's steps are in the `expert-ask` skill.
+
+- **Ids and paths, never the text.** The supervisor asks, waits and passes on where an answer or a brief is
+  (task id, question number, file path). It never answers a question of an expert's domain itself, not even as
+  the recommended option of a question for the user, and it never shortens, rewrites or copies an expert's
+  answer, brief or file into another file: a brief to an agent names the path.
+- **Asking.** `tb ask <id> --to {{expert_arg}} "<question> (a) ... (b) ..."` (a question for the user addressed
+  `@{{expert_arg}}:`), then {{commit_push}}: the expert's watcher sees the question with its next update. From
+  03 or 04, after the running agent finished: `tb move <id> userreview --ask "<question>" --to {{expert_arg}}`.
+- **Answering.** The expert answers in its own checkout, in full and under its name (`tb answer ...
+  --answered-by {{expert_arg}} --waiting supervisor`), and {{#if git}}commits and pushes{{else}}commits{{/if}} only that; the supervisor's
+  watcher then reports `T<nnn> now waiting on supervisor`.
+- **Two kinds of answer.** A **fact** (what the expert's sources say, whether a formulation matches them, a
+  check that only counts) binds at once; the user can overrule it like any decision. A **decision** (the
+  sources are silent or allow two readings; a default, threshold or definition is set or changed; an earlier
+  decision of the user changes; scope, cost or priority is affected) is a recommendation: the expert records it
+  marked "recommendation, needs the user's yes", without a Decisions line, and asks the task's owner on the same
+  task ("Accept the expert's recommendation on Q<n>? (a) yes (recommended) (b) changes: ..."). The supervisor
+  acts on it only after that question is answered (a). In doubt it is a decision.
+- **Two gates** for a task in an expert's domain. The **expert brief** before a plan is commissioned: `tb ask
+  <id> --to {{expert_arg}} "Expert brief"`; the expert writes `<its folder>/briefs/<id>.md` (the rules that apply
+  with their sources, units and anchors, the known traps, what to count or show before anything is fixed). The
+  **plan check** after a plan or a plan revision is written and before its questions go to the user: `tb ask
+  <id> --to {{expert_arg}} "Plan check <plan path>"`; the expert reads the plan against its brief and answers the
+  plan's questions of its domain or passes them on to the user. A task without a plan asks the expert its
+  concrete questions instead. Further gates of this project are in `AI/Context.md`.
+- **The expert's folder has one writer**, the expert: nobody else edits it; agents read the files a brief
+  names. The expert commits only its `tb` records and its folder (messages `tasks: ...` or `expert: ...`); it
+  never touches code, plans, reports or the handover.
+- The handover has a section **"Waiting on the expert"** next to "Waiting on the user": task id, question
+  number and what was asked for (brief, plan check, a path), never the text.
+
+{{/if}}
 ## Context management
 
 The supervisor's context is lost in two ways: compaction (automatic when the context fills up) and `/clear` or

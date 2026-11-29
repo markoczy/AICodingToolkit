@@ -1,5 +1,5 @@
 {
-  "_doc": "The questions the harness-setup skill asks, in order. `when` is a Python expression over the earlier answers; a question whose `when` is false is skipped and its answer dropped. `default` may be a plain value or {by: <answer id>, values: {...}, else: ...}. `example` feeds `build.py --example`. `min`/`max` bound an int. `advanced: true` marks a tuning value with a safe default: the skill shows these as one table at the end and asks whether the defaults are fine instead of asking each one.",
+  "_doc": "The questions the harness-setup skill asks, in order. `when` is a Python expression over the earlier answers; a question whose `when` is false is skipped and its answer dropped. `default` may be a plain value or {by: <answer id>, values: {...}, else: ...}. `example` feeds `build.py --example`. `min`/`max` bound an int. Type `experts` is a list of objects (see its prompt). `advanced: true` marks a tuning value with a safe default: the skill shows these as one table at the end and asks whether the defaults are fine instead of asking each one.",
   "questions": [
     {
       "id": "project_name",
@@ -220,6 +220,13 @@
       "prompt": "Bytes the reload hook may print into the context after a compaction (the handover is never dropped)",
       "type": "int",
       "default": 20000, "min": 1000, "max": 200000,
+      "advanced": true
+    },
+    {
+      "id": "experts",
+      "prompt": "Experts: independent sessions outside the checkout, each answering the board's questions of one domain from its own sources (added one by one with the toolkit's /make-expert skill, not asked at setup). A list of {name: one word, a person on the board; domain: one sentence saying which tasks, plans, questions and results belong to this expert; folder: the expert's own folder in the repository, default AI/Experts/<name>}; [] for none",
+      "type": "experts",
+      "default": [],
       "advanced": true
     }
   ]

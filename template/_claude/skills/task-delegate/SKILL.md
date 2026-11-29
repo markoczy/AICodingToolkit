@@ -33,6 +33,13 @@ executor loop (compact, read again, compact). Delegate one plan stage per execut
 same branch (brief "Executor - one stage"), when the plan estimates more than about 1M tokens for one
 {{#if git}}PR{{else}}branch{{/if}}, or when an executor handed back "stopped: does not fit my context". A plan without stages: take the
 steps from the executor's progress file, or commission the split first (plan-only executor).
+{{#if experts}}
+
+**In an expert's domain** (`AI/Methodology.md`, "Experts"). Add to the brief of an executor{{#if review}} or reviewer{{/if}}: "Expert
+brief: `<the expert's folder>/briefs/<id>.md` (read it; it and the expert's answers in the task file bind)". A
+plan executor is also asked for the traceability table (`expert-ask` skill, step 6). Name the path; never copy
+or summarize the brief.
+{{/if}}
 
 ## Before starting
 
