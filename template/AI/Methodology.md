@@ -418,7 +418,8 @@ report back in {{#if git}}the PR and {{/if}}their final message; the supervisor 
 
 ### The web board and the watcher
 
-`tb serve` runs a local board (loopback only, no authentication) with one column per state, filters, search,
+`tb serve` runs a local board (no authentication; loopback only unless the checkout's `local.json` lists
+`allowed_hosts`, `.claude/board/README.md`) with one column per state, filters, search,
 the consistency problems, a page per task, and a read-only Markdown reader for plans (light and dark theme). On
 a task outside 03/04 anyone at the board can answer any open question (questions for the user first, each
 tagged with its role; a question with options (a), (b), ... gets one button per option) or add a note. Every

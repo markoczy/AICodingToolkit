@@ -15,7 +15,7 @@ from flask import Flask, abort, jsonify, redirect, render_template, request, sen
 from markupsafe import Markup, escape
 
 from ..commit import write_and_commit
-from ..config import board_id, is_loopback, schema_of
+from ..config import board_id, host_allowed, schema_of
 from ..idle import Activity
 from ..model import (FILE_PATTERN, STATES, check_tasks, effective_owner, load_tasks, parse_task, task_ids,
                      waits_on_person)
@@ -293,8 +293,9 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
     @app.before_request
     def check_host():
         name, port = split_host(request.host)
-        if not is_loopback(name) or (port or 80) != config["port"]:
-            abort(403, "Requests must address the board by a loopback host name and its port.")
+        if not host_allowed(name, config) or (port or 80) != config["port"]:
+            abort(403, "Requests must address the board by a loopback host name (or one of allowed_hosts in "
+                       "local.json) and its port.")
         if activity is not None:
             activity.touch()
 

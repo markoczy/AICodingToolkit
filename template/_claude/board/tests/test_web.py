@@ -13,7 +13,7 @@ import time
 import pytest
 
 from taskboard import cli, store
-from taskboard.config import BoardConfigError, load_board_config, validate_board_config
+from taskboard.config import BoardConfigError, listen_host, load_board_config, validate_board_config
 from taskboard.model import STATES, check_tasks, load_tasks, parse_task
 from taskboard.store import content_hash
 from taskboard.vcs import git as gitvcs
@@ -672,6 +672,17 @@ class TestApp:
     def test_host_and_port_are_checked(self, client, base_url, status):
         assert client.get("/", base_url=base_url).status_code == status
 
+    @pytest.mark.parametrize("base_url, status", [
+        ("http://127.0.0.1:5070", 200), ("http://192.168.1.20:5070", 200), ("http://DEVBOX.local:5070", 200),
+        ("http://[fd00::1]:5070", 200), ("http://[FD00:0:0:0:0:0:0:1]:5070", 200),
+        ("http://192.168.1.21:5070", 403), ("http://attacker.example:5070", 403),
+        ("http://192.168.1.20:5071", 403), ("http://192.168.1.20", 403), ("http://devbox.local.:5070", 403),
+    ])
+    def test_allowed_hosts_are_accepted_besides_loopback(self, root, base_url, status):
+        config = validate_board_config(config_dict(root))
+        config["allowed_hosts"] = ["192.168.1.20", "devbox.local", "fd00::1"]
+        assert create_app(config).test_client().get("/", base_url=base_url).status_code == status
+
     def test_request_body_is_limited(self, client, root):
         fields = form_fields(client.get(TASK_URL).get_data(as_text=True))
         response = client.post(TASK_URL + "/note", data={**fields, "note": "x" * 70000})
@@ -800,10 +811,33 @@ class TestPeopleConfig:
         ('{"reload": ["\\\\x.md"]}', "must be repo-relative"),
         ('{"reload": ["C:x.md"]}', "must be repo-relative"),
         ('{"reload": ["C:/x.md"]}', "must be repo-relative"),
+        ('{"allowed_hosts": "192.168.1.20"}', "allowed_hosts must be a list"),
+        ('{"allowed_hosts": ["192.168.1.20:5070"]}', "allowed_hosts entries"),
+        ('{"allowed_hosts": ["*"]}', "allowed_hosts entries"),
+        ('{"allowed_hosts": ["0.0.0.0"]}', "allowed_hosts entries"),
+        ('{"allowed_hosts": ["http://devbox"]}', "allowed_hosts entries"),
+        ('{"allowed_hosts": [""]}', "allowed_hosts entries"),
+        ('{"allowed_hosts": [5070]}', "allowed_hosts entries"),
     ])
     def test_invalid_local_json(self, tmp_path, root, local, message):
         with pytest.raises(BoardConfigError, match=message):
             load_board_config(self.write_config(tmp_path, root, local))
+
+    def test_allowed_hosts_default_to_loopback_only(self, tmp_path, root):
+        config = load_board_config(self.write_config(tmp_path, root, '{"me": "Robin"}'))
+        assert config["allowed_hosts"] == [] and listen_host(config) == "127.0.0.1"
+        assert validate_board_config(config_dict(root))["allowed_hosts"] == []
+
+    def test_allowed_hosts_open_the_board_to_the_network(self, tmp_path, root):
+        local = '{"allowed_hosts": ["192.168.1.20", "DevBox.local", "FD00::0001", "devbox.local"]}'
+        config = load_board_config(self.write_config(tmp_path, root, local))
+        assert config["allowed_hosts"] == ["192.168.1.20", "devbox.local", "fd00::1"]
+        assert config["host"] == "127.0.0.1" and listen_host(config) == "0.0.0.0"
+        assert listen_host({**config, "host": "::1"}) == "::"
+
+    def test_allowed_hosts_are_ignored_without_local(self, tmp_path, root):
+        path = self.write_config(tmp_path, root, '{"allowed_hosts": ["192.168.1.20"]}')
+        assert load_board_config(path, with_local=False)["allowed_hosts"] == []
 
     def test_default_owner(self, root):
         assert validate_board_config(config_dict(root, people=PEOPLE))["default_owner"] is None
@@ -1288,6 +1322,19 @@ class TestServe:
         monkeypatch.setattr(cli, "run_board", lambda app, host, port, *a: calls.append({"host": host, "port": port}))
         assert cli.main(["--config", str(path), "serve", "--no-update"]) == 0
         assert calls[0]["host"] == "127.0.0.1" and calls[0]["port"] == 5999
+
+    def test_allowed_hosts_make_the_board_listen_on_the_network(self, root, tmp_path, monkeypatch, capsys):
+        path = tmp_path / "board.json"
+        path.write_text(json.dumps(config_dict(root, port=5999)), encoding="utf-8")
+        (tmp_path / "local.json").write_text('{"allowed_hosts": ["192.168.1.20", "fd00::1"]}', encoding="utf-8")
+        calls, checked = [], []
+        monkeypatch.setattr(cli, "run_board", lambda app, host, port, *a: calls.append((host, port)))
+        monkeypatch.setattr(cli, "port_problem", lambda host, port: checked.append((host, port)))
+        assert cli.main(["--config", str(path), "serve", "--no-update"]) == 0
+        assert calls == [("0.0.0.0", 5999)] and checked == [("0.0.0.0", 5999)]
+        out = capsys.readouterr().out
+        assert "Task board on http://127.0.0.1:5999/" in out
+        assert "on the network (no authentication) as http://192.168.1.20:5999/, http://[fd00::1]:5999/" in out
 
     def test_bind_failure_returns_one(self, root, tmp_path, monkeypatch, capsys):
         with socket.socket() as held:  # a port this test reserves itself, never the default 5070

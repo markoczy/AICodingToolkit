@@ -7,6 +7,31 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.6.0 - 2026-12-01
+
+The web board can be opened from other machines. A checkout's `.claude/board/local.json` takes a new optional
+key `allowed_hosts`: the names and addresses by which the board may be addressed on the network, e.g.
+`{"me": "Alex", "allowed_hosts": ["192.168.1.20", "devbox.local"]}`. With it `tb serve` (and the board the
+watcher starts) listens on every network interface and accepts requests addressed to a loopback name or to one
+of the entries; its start line names the network addresses. Without the key nothing changes: the board is
+loopback only, as before. `host` in `board.json` stays a loopback address. The board still has no
+authentication: everyone who can reach the port reads and writes as the checkout's person
+(`.claude/board/README.md`, "`local.json`").
+
+**For the agents**
+
+- None. Never set `allowed_hosts` yourself: opening the board to the network is the user's decision, made by
+  hand in `local.json`.
+
+**Upgrade steps**
+
+- None. To use it: add `allowed_hosts` to `.claude/board/local.json` and restart the board (stop the running
+  one; the watcher starts it again).
+
+**Settings**
+
+- None in the answers. `allowed_hosts` in `local.json` (per checkout, not versioned), default: absent.
+
 ## 1.5.1 - 2026-12-01
 
 License. The toolkit is now under the Apache License 2.0, with a copyright notice (`LICENSE` and `NOTICE` in

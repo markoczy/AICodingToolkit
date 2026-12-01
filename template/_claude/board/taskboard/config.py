@@ -52,7 +52,8 @@ WATCH_DEFAULTS = {"quiet_seconds": 120, "poll_seconds": 5, "update_seconds": 60,
 MIN_UPDATE_SECONDS = 10
 REQUIRED_ROLES = {"user", "supervisor"}
 LOCAL_FILE = "local.json"
-LOCAL_KEYS = {"me", "sources", "reload", "board_commits", "role"}
+LOCAL_KEYS = {"me", "sources", "reload", "board_commits", "role", "allowed_hosts"}
+HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
 PERSON = re.compile(r"[\w-]+")
 
 
@@ -67,6 +68,53 @@ def is_loopback(host: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def host_key(name: str) -> str:
+    """A host name or address in the form it is compared in: lowercase, an IP address in its canonical text."""
+    name = name.strip().lower()
+    try:
+        return str(ipaddress.ip_address(name))
+    except ValueError:
+        return name
+
+
+def allowed_hosts(value) -> list[str]:
+    """
+    `allowed_hosts` of local.json: the names and addresses, besides the loopback ones, by which this checkout's
+    web board may be addressed (its Host header), e.g. ["192.168.1.20", "devbox.local"]. A non-empty list makes
+    the board listen on every network interface (listen_host). No ports, no wildcards.
+    """
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise BoardConfigError("local.json: allowed_hosts must be a list of host names or IP addresses")
+    result = []
+    for entry in value:
+        key = host_key(entry) if isinstance(entry, str) else ""
+        try:
+            address = ipaddress.ip_address(key)
+        except ValueError:
+            address = None
+        if address is not None and address.is_unspecified or address is None and not HOST_NAME.fullmatch(key):
+            raise BoardConfigError("local.json: allowed_hosts entries must be host names or IP addresses by which "
+                                   "the board is addressed (no port, no wildcard, not 0.0.0.0), got "
+                                   f"{entry!r}")
+        if key not in result:
+            result.append(key)
+    return result
+
+
+def host_allowed(name: str, config: dict) -> bool:
+    """Whether a request addressed to host name is this board's: a loopback name or one of allowed_hosts."""
+    return is_loopback(name) or host_key(name) in config.get("allowed_hosts", ())
+
+
+def listen_host(config: dict) -> str:
+    """The address the web board binds to: `host`, or every interface when allowed_hosts opens it to the network."""
+    if not config.get("allowed_hosts"):
+        return config["host"]
+    return "::" if ":" in config["host"] else "0.0.0.0"
 
 
 def _word_list(value, what: str, required: set[str] = frozenset()) -> list[str]:
@@ -284,6 +332,7 @@ def validate_local(local, people: list[str]) -> str | None:
     if unknown:
         raise BoardConfigError(f"local.json: unknown key(s) {', '.join(unknown)}")
     _check_reload(local.get("reload"))
+    allowed_hosts(local.get("allowed_hosts"))
     if not isinstance(local.get("board_commits", False), bool):
         raise BoardConfigError("local.json: board_commits must be true or false. Fix it with: "
                                "tb me --board-commits on|off")
@@ -334,6 +383,7 @@ def validate_board_config(config: dict, base_dir: str = BOARD_DIR) -> dict:
     result["people"] = _people(config.get("people", []), result["roles"])
     result["default_owner"] = _default_owner(config.get("default_owner"), result["people"])
     result["me"] = None
+    result["allowed_hosts"] = []
 
     host = result["host"]
     if not isinstance(host, str) or not is_loopback(host):
@@ -418,7 +468,8 @@ def load_board_config(path: str | None = None, with_local: bool = True) -> dict:
     The validated config of path (default board.json next to the package). "me" is the person of this checkout
     from local.json next to the config (None when the file is missing or with_local is False); the sources
     local.json lists are appended to the config's; "board_commits" is local.json's opt-in for board commits
-    (True only when set there; see commit.py).
+    (True only when set there; see commit.py); "allowed_hosts" are local.json's names for the board on the
+    network ([] without it: loopback only).
     """
     path = os.path.abspath(path or DEFAULT_CONFIG)
     try:
@@ -438,6 +489,7 @@ def load_board_config(path: str | None = None, with_local: bool = True) -> dict:
             raise BoardConfigError(f"Cannot read {local_path}: {exc}") from exc
         result["me"] = validate_local(local, result["people"])
         result["board_commits"] = local.get("board_commits") is True
+        result["allowed_hosts"] = allowed_hosts(local.get("allowed_hosts"))
         # Private task folders of this checkout (e.g. an untracked P source): listed here, never in board.json.
         extra = local.get("sources", [])
         if not isinstance(extra, list):

@@ -95,7 +95,7 @@ Plain JSON; keys starting with `_` are ignored (use them for comments). Paths ar
 | `roles` | user, supervisor, executor, reviewer, researcher | who may be named in `waiting_on` and questions; must include user and supervisor |
 | `people` | `[]` | the people who answer, decide and own tasks, as written in task files (`["Alex", "Robin"]`): single words, no duplicates, no role names. With `[]` the board answers as `user`, and `owner` can only be `null` |
 | `default_owner` | none | the person a task's `owner: null` means (`"Alex"`); must be one of `people`. Without it `null` means unowned and the owner filters have no default person |
-| `host`, `port` | `127.0.0.1`, `5070` | web board address; loopback only (no authentication); `tb serve --port N` / `tb watch --port N` override the port |
+| `host`, `port` | `127.0.0.1`, `5070` | web board address; `host` is loopback only (no authentication; `allowed_hosts` in `local.json` opens the board to the network, see there); `tb serve --port N` / `tb watch --port N` override the port |
 | `refresh_seconds` | `5` | how often the web board checks for file changes |
 | `watch.quiet_seconds` | `120` | the watcher reports after this long without further input |
 | `watch.hold_seconds` | `0` | the watcher reports only when at least this long passed since the first input of the batch (a whole number of seconds; `0` = no hold); the hold starts when the first board line or waking INCOMING key is seen, so several answers over a slow conversation become one wake. `Wake now` overrides it; an update conflict or failure (exit 3) is never held |
@@ -195,6 +195,18 @@ re-lists it itself), with the note `skill <name>: already in context`, and keeps
 summary line at the end). A missing or invalid `local.json` changes nothing in the hook's output. `tb me` keeps
 the key.
 
+Optional `allowed_hosts`: the names and addresses by which this checkout's web board may be reached from other
+machines, e.g. `{"me": "Alex", "allowed_hosts": ["192.168.1.20", "devbox.local"]}`: what a browser on the network
+types before `:<port>`, usually this machine's LAN address and its host name. Without the key (or with `[]`) the
+board is loopback only. With it the board listens on every network interface of the machine (`0.0.0.0`; `::`
+when `host` is an IPv6 address) and accepts requests addressed to a loopback name or to one of the entries;
+`host` stays the loopback address the watcher and the local browser use. Entries are host names or IP addresses
+without port, scheme or wildcard (IPv6 without brackets); anything else is a config error. The board has no
+authentication: everyone who can reach the port can read every task and plan, answer questions, add notes and
+wake the session, and every such write is made as this checkout's `tb me` person. Set it only in a network you
+trust, and limit the port with the machine's firewall where that is not everyone on it. It is read when the
+board starts: stop a running board (or let it stop by its idle exit) after changing it. `tb me` keeps the key.
+
 ## Web board
 
 `tb serve` (or `tb watch`, which starts it) -> http://127.0.0.1:5070/. One column per state (each scrolls on a
@@ -220,7 +232,8 @@ button per option and an optional comment; the answer is written as `<letter>: <
 marker left out), then `; <comment>` when given. A question without options keeps the free-text form.
 The board writes only in a checkout of the main line, only when the file is unchanged since it was displayed,
 never moves files and commits nothing except, in a coordinator checkout that opted in, the one task file of its
-own answer or note (Board commits); requests must address it by a loopback host and its port.
+own answer or note (Board commits); requests must address it by a loopback host (or one of `local.json`'s
+`allowed_hosts`) and its port.
 
 Plans open read-only at `/plan/<file>` (files in `plans_dir` only), rendered as CommonMark with tables
 (markdown-it-py; raw HTML is shown as text). A task's `plan:` field and every existing plan path in its text and
@@ -495,7 +508,7 @@ Who ends when (no process outlives its session for long, and the port is free ag
   tb.py               entry point
   board.json          config
   brand/              optional images of the web board: mark, favicon, background art (README.md there)
-  local.json          this checkout's person, board commits opt-in, extra sources, reload list (tb me; not versioned)
+  local.json          this checkout's person, board commits opt-in, extra sources, reload list, allowed hosts (tb me; not versioned)
   .gitignore          local.json, log/, .pytest_cache/, __pycache__/ (git boards)
   taskboard/
     model.py          parsing and the consistency check (plain data, reusable by any front end)

@@ -21,7 +21,7 @@ from datetime import date
 
 from . import textedit, workflow
 from .config import (BoardConfigError, check_hold_seconds, check_idle_minutes, check_update_seconds,
-                     load_board_config, local_path_of, schema_of, validate_local)
+                     listen_host, load_board_config, local_path_of, schema_of, validate_local)
 from .model import (FILE_PATTERN, STATES, check_tasks, effective_owner, filter_board, format_board, is_id,
                     latest_owner_decision, load_tasks, parse_task, task_ids)
 from .store import (apply_edit, atomic_write, content_hash, find_task_files, main_branch_block, move_file,
@@ -832,14 +832,18 @@ def cmd_serve(config: dict, args) -> int:
     commits = bool(config.get("board_commits")) and not args.no_commit
     app = create_app(config, updater=updater, activity=activity, commits=commits)
     vcs = backend(config)
+    # Where the server binds: `host`, or every interface when local.json's allowed_hosts opens it to the network.
+    listen = listen_host(config)
+    network = ", ".join(f"http://{f'[{h}]' if ':' in h else h}:{config['port']}/" for h in config["allowed_hosts"])
     print(f"Task board on http://{config['host']}:{config['port']}/ "
           f"({', '.join(s['name'] for s in config['sources'])})"
+          + (f"; on the network (no authentication) as {network}" if network else "")
           + (f"; {vcs.update_description(config, interval)}" if updater
              else f"; no automatic {vcs.name} update")
           + (f"; stops after {describe(idle_seconds)} without a request" if idle_seconds else "")
           + ("; commits board answers and notes" if commits else ""), flush=True)
     # Start (and update) only once it is clear the board can run here (the port is free).
-    problem = port_problem(config["host"], config["port"])
+    problem = port_problem(listen, config["port"])
     if problem:
         print(f"Cannot start the server: {problem}", file=sys.stderr)
         return 1
@@ -847,9 +851,9 @@ def cmd_serve(config: dict, args) -> int:
         threading.Thread(target=serve_updates, args=(updater, _WRITE_LOCK), name="periodic-update",
                          daemon=True).start()
     try:
-        run_board(app, config["host"], config["port"], activity, idle_seconds)
+        run_board(app, listen, config["port"], activity, idle_seconds)
     except OSError as exc:
-        print(f"Cannot start the server on {config['host']}:{config['port']}: {exc}. Stop the other program "
+        print(f"Cannot start the server on {listen}:{config['port']}: {exc}. Stop the other program "
               f"({pid_hint(config['port'])}) or use another port: tb serve --port N, or set \"port\" in "
               f"board.json.", file=sys.stderr)
         return 1
