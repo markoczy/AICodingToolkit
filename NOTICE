@@ -1,0 +1,18 @@
+AI Coding Toolkit
+Copyright 2026 Aleistar Markoczy
+https://github.com/markoczy/AICodingToolkit
+
+Licensed under the Apache License, Version 2.0. The license text is in the file LICENSE of the toolkit; a
+project that runs a harness built with the toolkit has it as .claude/harness-license.txt, next to this notice
+(.claude/harness-notice.txt).
+
+A harness built with the toolkit is made from the toolkit's templates and tools: the files listed in the
+project's .claude/harness.json are covered by this notice and that license, whether or not the project has
+changed them. The project's own code and documents are not.
+
+Under the license, whoever passes on the toolkit, a harness built with it or work derived from either keeps
+this notice and the license text with it and marks the files they changed.
+
+A request beyond the license: if the toolkit or a harness built with it is part of your work (a project, a
+product, a publication, a talk, a tool of your own), please mention the AI Coding Toolkit and link to the
+address above. This is a request and not a condition of the license.

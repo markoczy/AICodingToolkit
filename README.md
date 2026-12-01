@@ -115,6 +115,7 @@ the user's OK, apply, the merges, the changelog's upgrade steps, the board's tes
 
 ```
 VERSION, CHANGELOG.md  the toolkit's version and what changed in each (see "Versions")
+LICENSE, NOTICE        Apache License 2.0 and the copyright notice; copied into every harness (see "License")
 build/
   build.py            the builder: template engine, answer validation, derived context, zip
   questions.json      the questions (id, prompt, type, options, default, when)
@@ -147,3 +148,18 @@ Rules: change a workflow rule in `template/` once, for both variants (use `{{#if
 mechanics differ); no project names in templates (use the context's `{{user}}` and `{{dev}}`); the board
 package stays VCS-neutral through `taskboard/vcs/`; keep `build/BOARD-MERGE-NOTES.md` current when the board
 changes. Line endings are LF everywhere (`.gitattributes`).
+
+## License
+
+Apache License 2.0 (`LICENSE`), with the copyright notice in `NOTICE`. It allows using, changing and passing on
+the toolkit and what it generates, also commercially and inside closed projects. Whoever passes it on keeps the
+license text and the notice with it and marks the files they changed.
+
+A harness is made from the toolkit's templates and tools, so the same terms cover the generated files in a
+project (the ones listed in its `.claude/harness.json`), not the project's own code and documents. Every build
+therefore writes the two files into the harness as `.claude/harness-license.txt` and
+`.claude/harness-notice.txt`; they are recorded in the manifest like every generated file, and an update adds
+them to a project built before 1.5.1.
+
+Beyond the license, `NOTICE` asks for a mention: if the toolkit or a harness built with it is part of your
+work, please name the AI Coding Toolkit and link to this repository. That is a request, not a condition.

@@ -49,6 +49,9 @@ CHANGELOG_FILE = ROOT / "CHANGELOG.md"
 MANIFEST = ".claude/harness.json"      # in every build: the toolkit version and a hash of each generated file
 ANSWERS = "harness-answers.json"
 CHANGELOG_OUT = ".claude/harness-changelog.md"   # in every build: CHANGELOG.md, for the project's supervisor
+# In every build, copied as they are: a harness is made from the toolkit's files, so the toolkit's license and
+# notice go with it (the license requires that; README.md, "License").
+LICENSE_OUT = [(ROOT / "LICENSE", ".claude/harness-license.txt"), (ROOT / "NOTICE", ".claude/harness-notice.txt")]
 HANDOVER = "AI/SupervisorHandover.md"
 
 # Files that are rendered (template tags replaced). Everything else is copied byte for byte: the board's Python,
@@ -580,6 +583,9 @@ def build(answers: dict, out_dir: Path, zip_path: Path | None = None, force: boo
         written.append(target.relative_to(out_dir).as_posix())
     shutil.copyfile(CHANGELOG_FILE, out_dir / CHANGELOG_OUT)
     written.append(CHANGELOG_OUT)
+    for source, rel in LICENSE_OUT:
+        shutil.copyfile(source, out_dir / rel)
+        written.append(rel)
     manifest = {"version": toolkit_version(), "files": {rel: file_hash(out_dir / rel) for rel in written}}
     (out_dir / MANIFEST).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8", newline="\n")
     written.append(MANIFEST)

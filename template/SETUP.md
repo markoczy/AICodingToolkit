@@ -5,6 +5,10 @@ This bundle was generated for: **{{vcs_name}}**, main line `{{main}}`, {{#if mul
 (keep it: it rebuilds the same harness from the toolkit after an update). `.claude/harness.json` records the
 toolkit version this bundle was built from and a hash of every generated file; commit it with the rest.
 
+The harness is made from the AI Coding Toolkit's files and stays under the toolkit's license (Apache License
+2.0): `.claude/harness-license.txt` and `.claude/harness-notice.txt` belong to it and are committed and passed
+on with it. They cover the generated files only, not the project's own code and documents.
+
 ## 1. Copy the files
 
 Unzip into the root of the project's main checkout ({{checkout_phrase}}). Nothing is overwritten

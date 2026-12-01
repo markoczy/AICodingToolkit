@@ -7,6 +7,28 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.5.1 - 2026-12-01
+
+License. The toolkit is now under the Apache License 2.0, with a copyright notice (`LICENSE` and `NOTICE` in
+the toolkit; README.md, "License"). A harness is made from the toolkit's files, so every build writes both into
+the harness: `.claude/harness-license.txt` and `.claude/harness-notice.txt`, recorded in the manifest like every
+generated file. They cover the generated files, not the project's own code and documents. The notice also asks,
+without making it a condition, for a mention of the toolkit where it is part of someone's work. `SETUP.md` has
+a paragraph on it.
+
+**For the agents**
+
+- None. The two files are not instructions; leave them where they are and never edit them.
+
+**Upgrade steps**
+
+- Commit the two new files with the update. A project that is passed on or published keeps them with the
+  harness.
+
+**Settings**
+
+- None.
+
 ## 1.5.0 - 2026-11-29
 
 Experts. A project can have one or more experts: independent Claude sessions outside every checkout, each

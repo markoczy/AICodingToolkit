@@ -282,11 +282,23 @@ class TestVersion:
         manifest = json.loads((out / build.MANIFEST).read_text(encoding="utf-8"))
         assert manifest["version"] == build.toolkit_version()
         assert (out / build.CHANGELOG_OUT).read_bytes() == build.CHANGELOG_FILE.read_bytes()
+        for source, rel in build.LICENSE_OUT:
+            assert (out / rel).read_bytes() == source.read_bytes() and rel in manifest["files"], rel
         assert set(manifest["files"]) == set(written) - {build.MANIFEST, build.ANSWERS}
         on_disk = {path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()}
         assert on_disk == set(written)
         for rel, digest in manifest["files"].items():
             assert digest == build.file_hash(out / rel), rel
+
+    def test_the_license_and_the_notice_belong_together(self):
+        license_text = (build.ROOT / "LICENSE").read_text(encoding="utf-8")
+        notice = (build.ROOT / "NOTICE").read_text(encoding="utf-8")
+        assert "Apache License" in license_text and "Version 2.0, January 2004" in license_text
+        assert "END OF TERMS AND CONDITIONS" in license_text
+        assert notice.startswith("AI Coding Toolkit\nCopyright ") and "Apache License, Version 2.0" in notice
+        for _source, rel in build.LICENSE_OUT:        # the notice tells a project where the two files are
+            assert rel in notice, rel
+        assert "\r" not in license_text + notice
 
     def test_the_hash_ignores_converted_line_endings_of_text(self, tmp_path):
         (tmp_path / "lf.md").write_bytes(b"a\nb\n")
