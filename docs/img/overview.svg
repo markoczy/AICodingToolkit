@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 590" width="980" height="590" role="img" aria-label="The harness at a glance: the user, the supervisor session, the task board, the agents, the code and an optional expert">
+<title>The harness at a glance: the user, the supervisor session, the task board, the agents, the code and an optional expert</title>
+<style>svg{--bg:#ffffff;--ink:#1f2328;--muted:#57606a;--line:#6e7781;--human-bg:#fff8c5;--human-line:#d4a72c;--sup-bg:#ddf4ff;--sup-line:#54aeff;--agent-bg:#dafbe1;--agent-line:#4ac26b;--files-bg:#f6f8fa;--files-line:#afb8c1;--expert-bg:#fbefff;--expert-line:#c297ff;--repo-bg:#fff1e5;--repo-line:#fb8f44;--frame-bg:#ffffff;--frame-line:#d0d7de;}@media (prefers-color-scheme: dark){svg{--bg:#0d1117;--ink:#e6edf3;--muted:#9198a1;--line:#8b949e;--human-bg:#3b2e00;--human-line:#bb8009;--sup-bg:#0c2d6b;--sup-line:#388bfd;--agent-bg:#12261e;--agent-line:#2ea043;--files-bg:#161b22;--files-line:#484f58;--expert-bg:#2a1a45;--expert-line:#8957e5;--repo-bg:#3d1e00;--repo-line:#bd561d;--frame-bg:#0d1117;--frame-line:#30363d;}}text{font-family:-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;fill:var(--ink)}.bg{fill:var(--bg)}.box{stroke-width:1.5}.dashed{stroke-dasharray:6 4}.t{font-size:14px;font-weight:600}.ts{font-size:12.5px;font-weight:600}.s{font-size:12px;fill:var(--muted)}.b{font-size:12px}.h{font-size:13px;font-weight:600;fill:var(--muted);letter-spacing:.04em}.l{font-size:11.5px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}.a{fill:none;stroke:var(--line);stroke-width:1.5}.head{fill:var(--line)}.ah{fill:none;stroke:var(--human-line);stroke-width:2}.headh{fill:var(--human-line)}.band{fill:var(--human-bg);opacity:.55}.life{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}.human{fill:var(--human-bg);stroke:var(--human-line)}.sup{fill:var(--sup-bg);stroke:var(--sup-line)}.agent{fill:var(--agent-bg);stroke:var(--agent-line)}.files{fill:var(--files-bg);stroke:var(--files-line)}.expert{fill:var(--expert-bg);stroke:var(--expert-line)}.repo{fill:var(--repo-bg);stroke:var(--repo-line)}.frame{fill:var(--frame-bg);stroke:var(--frame-line)}</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker><marker id="head-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="head"/></marker><marker id="headh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="headh"/></marker><marker id="headh-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="headh"/></marker></defs>
+<rect width="980" height="590" rx="10" class="bg"/>
+<rect x="350" y="24" width="250" height="104" rx="8" class="box expert dashed"/>
+<text x="362" y="46" class="t" text-anchor="start">Expert (optional)</text>
+<text x="362" y="65" class="s" text-anchor="start">independent session, own sources</text>
+<text x="362" y="81" class="s" text-anchor="start">answers its domain's questions</text>
+<text x="362" y="97" class="s" text-anchor="start">on the board, under its name</text>
+<rect x="30" y="196" width="190" height="124" rx="8" class="box human"/>
+<text x="42" y="218" class="t" text-anchor="start">You</text>
+<text x="42" y="237" class="s" text-anchor="start">set goals and priorities</text>
+<text x="42" y="253" class="s" text-anchor="start">answer questions (a) (b) (c)</text>
+<text x="42" y="269" class="s" text-anchor="start">approve plans and task starts</text>
+<text x="42" y="285" class="s" text-anchor="start">decide judgment calls</text>
+<rect x="350" y="186" width="250" height="144" rx="8" class="box sup"/>
+<text x="362" y="208" class="t" text-anchor="start">Supervisor session</text>
+<text x="362" y="227" class="s" text-anchor="start">long-lived main Claude session</text>
+<text x="362" y="243" class="s" text-anchor="start">keeps the big picture</text>
+<text x="362" y="259" class="s" text-anchor="start">runs the board, writes briefs</text>
+<text x="362" y="275" class="s" text-anchor="start">records every result</text>
+<text x="362" y="291" class="s" text-anchor="start">lands, deploys and verifies</text>
+<rect x="30" y="400" width="190" height="110" rx="8" class="box files"/>
+<text x="42" y="422" class="t" text-anchor="start">Web board</text>
+<text x="42" y="441" class="s" text-anchor="start">tb serve, in your browser</text>
+<text x="42" y="457" class="s" text-anchor="start">one column per state</text>
+<text x="42" y="473" class="s" text-anchor="start">answer, add a note,</text>
+<text x="42" y="489" class="s" text-anchor="start">wake the supervisor</text>
+<rect x="350" y="400" width="250" height="150" rx="8" class="box files"/>
+<text x="362" y="422" class="t" text-anchor="start">Task board (files)</text>
+<text x="362" y="441" class="s" text-anchor="start">AI/Tasks/&lt;state&gt;/T012-….md</text>
+<text x="362" y="457" class="s" text-anchor="start">one file per task, the folder</text>
+<text x="362" y="473" class="s" text-anchor="start">is its state; questions, answers,</text>
+<text x="362" y="489" class="s" text-anchor="start">decisions and log inside</text>
+<text x="362" y="505" class="s" text-anchor="start">AI/SupervisorHandover.md</text>
+<text x="362" y="521" class="s" text-anchor="start">AI/Plans/</text>
+<rect x="700" y="24" width="252" height="306" rx="10" class="box frame"/>
+<text x="716" y="46" class="h" text-anchor="start">AGENTS: SHORT-LIVED, ONE BRIEF</text>
+<rect x="716" y="58" width="220" height="62" rx="8" class="box agent"/>
+<text x="728" y="80" class="t" text-anchor="start">executor / executor-light</text>
+<text x="728" y="99" class="s" text-anchor="start">one task, own branch and worktree</text>
+<rect x="716" y="128" width="220" height="62" rx="8" class="box agent"/>
+<text x="728" y="150" class="t" text-anchor="start">reviewer</text>
+<text x="728" y="169" class="s" text-anchor="start">checks the pull request, verdict</text>
+<rect x="716" y="198" width="220" height="56" rx="8" class="box agent"/>
+<text x="728" y="220" class="t" text-anchor="start">researcher</text>
+<text x="728" y="239" class="s" text-anchor="start">reads, returns a sourced summary</text>
+<rect x="716" y="262" width="220" height="56" rx="8" class="box agent"/>
+<text x="728" y="284" class="t" text-anchor="start">analyst (optional)</text>
+<text x="728" y="303" class="s" text-anchor="start">computes on a read-only data copy</text>
+<rect x="700" y="400" width="252" height="150" rx="8" class="box repo"/>
+<text x="712" y="422" class="t" text-anchor="start">Code</text>
+<text x="712" y="441" class="s" text-anchor="start">one branch per task</text>
+<text x="712" y="457" class="s" text-anchor="start">pull request (git) or branch at a</text>
+<text x="712" y="473" class="s" text-anchor="start">revision (svn)</text>
+<text x="712" y="489" class="s" text-anchor="start">reaches the main line only</text>
+<text x="712" y="505" class="s" text-anchor="start">through review and landing</text>
+<polyline points="220,232 350,232" class="a" marker-end="url(#head)"/>
+<text x="285" y="224" class="l" text-anchor="middle">chat</text>
+<polyline points="350,284 220,284" class="a" marker-end="url(#head)"/>
+<text x="285" y="302" class="l" text-anchor="middle">decisions needed,</text>
+<text x="285" y="316" class="l" text-anchor="middle">what landed</text>
+<polyline points="125,320 125,400" class="a" marker-end="url(#head)"/>
+<text x="130" y="364" class="l" text-anchor="start">browser</text>
+<polyline points="220,455 350,455" class="a" marker-end="url(#head)"/>
+<text x="285" y="447" class="l" text-anchor="middle">answers, notes</text>
+<polyline points="420,400 420,330" class="a" marker-end="url(#head)"/>
+<text x="414" y="362" class="l" text-anchor="end">watcher</text>
+<text x="414" y="376" class="l" text-anchor="end">wakes</text>
+<polyline points="530,330 530,400" class="a" marker-end="url(#head)"/>
+<text x="536" y="369" class="l" text-anchor="start">tb writes</text>
+<polyline points="600,222 700,222" class="a" marker-end="url(#head)"/>
+<text x="650" y="214" class="l" text-anchor="middle">brief</text>
+<polyline points="700,294 600,294" class="a" marker-end="url(#head)"/>
+<text x="650" y="286" class="l" text-anchor="middle">short result</text>
+<polyline points="826,330 826,400" class="a" marker-end="url(#head)"/>
+<text x="832" y="369" class="l" text-anchor="start">branch, pull request</text>
+<polyline points="600,318 650,318 650,475 700,475" class="a" marker-end="url(#head)"/>
+<text x="656" y="440" class="l" text-anchor="start">lands</text>
+<polyline points="475,128 475,186" class="a" marker-end="url(#head)" marker-start="url(#head-start)"/>
+<text x="481" y="161" class="l" text-anchor="start">asked and answered on the board</text>
+</svg>

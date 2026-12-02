@@ -1,21 +1,61 @@
 # AI Coding Toolkit
 
-A toolkit that generates a **multi-agent software development harness for Claude Code** for one project: a
-supervisor session that keeps the big picture with the user, a file-based task board with a local web UI and a
-watcher, executor / reviewer / researcher (and optionally analyst) agents, skills for every step of the flow,
-and the version-control plumbing for **git** (branches, worktrees, pull requests) or **Subversion** (branches,
-working copies, landing with `sv`).
+A toolkit that generates a **multi-agent software development harness for Claude Code**, tailored to one
+project: a supervisor session that keeps the big picture with you, a file-based task board with a local web
+UI, agents that implement, review and research, skills for every step of the flow, and the version-control
+plumbing for **git** (branches, worktrees, pull requests) or **Subversion** (branches, working copies, landing
+with `sv`).
 
-The harness itself is documented inside what it generates (`AI/Methodology.md` is the full definition). This
-repository holds the templates, the builder and the setup skill.
+![The harness at a glance: you, the supervisor session, the task board, the agents, the code and an optional expert](docs/img/overview.svg)
 
-## Use it
+- **One supervisor, many short-lived agents.** The supervisor is the main Claude session. It talks to you, runs
+  the board and delegates: an executor implements one task on its own branch, a reviewer checks the result, a
+  researcher (and optionally an analyst) reads and computes. Each agent starts cold with a complete brief and
+  hands back a few lines.
+- **Every piece of work is a file.** A task is one Markdown file in `AI/Tasks/`; the folder it sits in is its
+  state, and the file holds its whole history: questions, answers, decisions, log. No issue tracker, no
+  database.
+- **You decide, the agents work.** Nothing is implemented before you approved the approach and said "start".
+  Questions come with options (a), (b), (c), so one letter answers them, in chat or on the web board.
+- **Nothing important lives only in a context window.** The supervisor's state is on disk and a hook puts it
+  back after every compaction or `/clear`, so a long-running session stays cheap and can be restarted at any
+  time.
+- **Built for your project, not configured at run time.** Git or Subversion, one developer or a team, with or
+  without code review, with or without a deployment step: the answers decide which rules and tools are
+  generated, in your version control's vocabulary.
 
-In Claude Code, in this repository: `/harness-setup`. The skill asks the project questions (listed in
-`build/questions.json`), builds the harness and writes `dist/<project>-harness.zip`. The zip's `SETUP.md`
-explains the steps in the target checkout.
+## Documentation
 
-Without Claude Code:
+| Page | What it explains |
+|---|---|
+| [Getting started](docs/getting-started.md) | requirements, building the harness, the first session, a normal working day, updating |
+| [The task board](docs/task-board.md) | the task file, the states and what each is for, how tasks move, the web board, the watcher, the commands |
+| [Humans in the loop](docs/humans-in-the-loop.md) | the roles, the points where a person decides, working as a team, what the supervisor may do alone |
+| [Where the sessions run](docs/deployment.md) | supervisor, coordinators and experts on one machine or several; isolating an expert with sensitive material; what does and does not cross machines |
+| [Context management](docs/context-management.md) | the handover, compaction, the reload hook, the compaction windows and what a session costs |
+
+Inside a generated project, `AI/Methodology.md` is the binding definition of all of this for the agents; the
+pages above explain it for people.
+
+## Quick start
+
+![Using the toolkit: answer the questions, build the harness, unzip it into the project, update it later](docs/img/toolkit.svg)
+
+You need [Claude Code](https://claude.com/claude-code), Python 3.10 or newer, and for a git project `git` and
+the GitHub CLI `gh` (logged in), for a Subversion project the `svn` command line client.
+
+1. **Build.** Clone this repository, open Claude Code in it and run `/harness-setup`. The skill asks the
+   project questions (listed in `build/questions.json`; see "What the questions decide" below), builds the
+   harness and writes `dist/<project>-harness.zip`.
+2. **Install.** Unzip into the root of your project's main checkout and follow the zip's `SETUP.md`: ignore the
+   local files, `pip install -r .claude/board/requirements.txt`, fill in `AI/Context.md` (what the project is,
+   its rules, how to test and deploy), commit.
+3. **Start.** `python .claude/board/tb.py me <your name> --role supervisor`, then start Claude Code in the
+   checkout and run `/supervisor`. It starts the web board at `http://127.0.0.1:5070/` and works the board.
+4. **Work.** Tell the supervisor what needs doing. It records tasks, asks its questions on the board, and
+   starts an agent when you say "start".
+
+Without Claude Code, the builder runs by hand:
 
 ```bash
 python build/build.py --example git > answers.json        # or svn; edit the answers
@@ -25,7 +65,44 @@ python build/build.py --answers answers.json --out out/myproject --zip dist/mypr
 `python build/build.py --upgrade <project>` brings a built harness to the current version (see "Versions").
 `/make-expert` adds an expert to a project that runs the harness (see "Experts").
 `python build/build.py --questions` prints the question schema, `--check answers.json` validates answers and
-prints the derived template context.
+prints the derived template context. [Getting started](docs/getting-started.md) has the details.
+
+## How a task flows
+
+![The task states: from an idea in 00-Conception to 07-Done, with the points where a person decides](docs/img/task-flow.svg)
+
+A task starts as an idea in `00-Conception` and ends in `07-Done`. In between, the supervisor works out the
+approach with you (`01-Refinement`), you approve it (`02-Ready`) and say "start", an executor implements it on
+a branch (`03-Implementation`), a reviewer checks the pull request (`04-CodeReview`), and the supervisor lands,
+deploys and verifies it (`06-Deploy`). `05-UserReview` is the detour for a decision that came up on the way,
+`08-Dropped` the exit for what will not be done. The board tool `tb` moves the files and refuses a move whose
+preconditions are not met. Projects without code review or without a deployment get a shorter path.
+More: [The task board](docs/task-board.md).
+
+## Where you come in
+
+- **The approach** of every task, and its **plan** when the work is non-trivial.
+- **The start** of every task: no agent writes code before a person said "start" for that task.
+- **Judgment calls** that come up during implementation or review, and optionally a check of the result.
+
+Everything else runs without you: a pull request the reviewer approved is merged, deployed and verified by the
+supervisor, which then tells you in a few lines what landed. A team works the same way: one supervisor, and a
+coordinator session for every other developer. More: [Humans in the loop](docs/humans-in-the-loop.md).
+
+## Sessions, machines and experts
+
+The sessions share nothing but the repository: the supervisor, a coordinator and an **expert** (an independent
+session that owns the reading of one domain and answers its questions on the board) each work in a checkout of
+their own, on the same machine or on different ones. An expert can therefore run in an isolated environment
+next to sensitive material that never enters the repository. What crosses machines and what does not, and
+where that is still your responsibility: [Where the sessions run](docs/deployment.md).
+
+## Context and cost
+
+Every turn of a session re-reads its whole context, so the size of the supervisor's context is the main cost
+of the harness. The supervisor keeps its live state in `AI/SupervisorHandover.md` and in the task files, the
+compaction summary is kept minimal, and a hook re-injects the role and the handover afterwards. That makes a
+compaction or a `/clear` safe at any moment. More: [Context management](docs/context-management.md).
 
 ## What the questions decide
 
@@ -115,6 +192,7 @@ the user's OK, apply, the merges, the changelog's upgrade steps, the board's tes
 
 ```
 VERSION, CHANGELOG.md  the toolkit's version and what changed in each (see "Versions")
+docs/                  the documentation pages; img/ holds the diagrams (written by img/diagrams.py)
 LICENSE, NOTICE        Apache License 2.0 and the copyright notice; copied into every harness (see "License")
 build/
   build.py            the builder: template engine, answer validation, derived context, zip
@@ -148,6 +226,10 @@ Rules: change a workflow rule in `template/` once, for both variants (use `{{#if
 mechanics differ); no project names in templates (use the context's `{{user}}` and `{{dev}}`); the board
 package stays VCS-neutral through `taskboard/vcs/`; keep `build/BOARD-MERGE-NOTES.md` current when the board
 changes. Line endings are LF everywhere (`.gitattributes`).
+
+The documentation in `docs/` describes the harness as the templates define it: when a rule changes in
+`template/`, change the page that explains it too. The diagrams are written by `python docs/img/diagrams.py`
+(standard library only); edit them there, not in the SVG files.
 
 ## License
 

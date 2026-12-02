@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 350" width="980" height="350" role="img" aria-label="Using the toolkit: answer the questions, build the harness, unzip it into the project, update it later">
+<title>Using the toolkit: answer the questions, build the harness, unzip it into the project, update it later</title>
+<style>svg{--bg:#ffffff;--ink:#1f2328;--muted:#57606a;--line:#6e7781;--human-bg:#fff8c5;--human-line:#d4a72c;--sup-bg:#ddf4ff;--sup-line:#54aeff;--agent-bg:#dafbe1;--agent-line:#4ac26b;--files-bg:#f6f8fa;--files-line:#afb8c1;--expert-bg:#fbefff;--expert-line:#c297ff;--repo-bg:#fff1e5;--repo-line:#fb8f44;--frame-bg:#ffffff;--frame-line:#d0d7de;}@media (prefers-color-scheme: dark){svg{--bg:#0d1117;--ink:#e6edf3;--muted:#9198a1;--line:#8b949e;--human-bg:#3b2e00;--human-line:#bb8009;--sup-bg:#0c2d6b;--sup-line:#388bfd;--agent-bg:#12261e;--agent-line:#2ea043;--files-bg:#161b22;--files-line:#484f58;--expert-bg:#2a1a45;--expert-line:#8957e5;--repo-bg:#3d1e00;--repo-line:#bd561d;--frame-bg:#0d1117;--frame-line:#30363d;}}text{font-family:-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;fill:var(--ink)}.bg{fill:var(--bg)}.box{stroke-width:1.5}.dashed{stroke-dasharray:6 4}.t{font-size:14px;font-weight:600}.ts{font-size:12.5px;font-weight:600}.s{font-size:12px;fill:var(--muted)}.b{font-size:12px}.h{font-size:13px;font-weight:600;fill:var(--muted);letter-spacing:.04em}.l{font-size:11.5px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}.a{fill:none;stroke:var(--line);stroke-width:1.5}.head{fill:var(--line)}.ah{fill:none;stroke:var(--human-line);stroke-width:2}.headh{fill:var(--human-line)}.band{fill:var(--human-bg);opacity:.55}.life{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}.human{fill:var(--human-bg);stroke:var(--human-line)}.sup{fill:var(--sup-bg);stroke:var(--sup-line)}.agent{fill:var(--agent-bg);stroke:var(--agent-line)}.files{fill:var(--files-bg);stroke:var(--files-line)}.expert{fill:var(--expert-bg);stroke:var(--expert-line)}.repo{fill:var(--repo-bg);stroke:var(--repo-line)}.frame{fill:var(--frame-bg);stroke:var(--frame-line)}</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker><marker id="head-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="head"/></marker><marker id="headh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="headh"/></marker><marker id="headh-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="headh"/></marker></defs>
+<rect width="980" height="350" rx="10" class="bg"/>
+<rect x="20" y="60" width="190" height="120" rx="8" class="box files"/>
+<text x="32" y="82" class="t" text-anchor="start">The toolkit</text>
+<text x="32" y="101" class="s" text-anchor="start">template/  the harness</text>
+<text x="32" y="117" class="s" text-anchor="start">build/     builder, questions</text>
+<text x="32" y="133" class="s" text-anchor="start">expert/    an expert's home</text>
+<text x="32" y="149" class="s" text-anchor="start">skills for setup and update</text>
+<rect x="310" y="60" width="160" height="120" rx="8" class="box human"/>
+<text x="322" y="82" class="t" text-anchor="start">Your answers</text>
+<text x="322" y="101" class="s" text-anchor="start">harness-answers.json</text>
+<text x="322" y="117" class="s" text-anchor="start">git or svn, one or more</text>
+<text x="322" y="133" class="s" text-anchor="start">people, review, testing,</text>
+<text x="322" y="149" class="s" text-anchor="start">deploy target, ...</text>
+<rect x="560" y="60" width="165" height="120" rx="8" class="box files"/>
+<text x="572" y="82" class="t" text-anchor="start">&lt;project&gt;-harness.zip</text>
+<text x="572" y="101" class="s" text-anchor="start">only what the answers</text>
+<text x="572" y="117" class="s" text-anchor="start">ask for, in your</text>
+<text x="572" y="133" class="s" text-anchor="start">version control's</text>
+<text x="572" y="149" class="s" text-anchor="start">vocabulary</text>
+<rect x="810" y="60" width="150" height="120" rx="8" class="box sup"/>
+<text x="822" y="82" class="t" text-anchor="start">Your project</text>
+<text x="822" y="101" class="s" text-anchor="start">CLAUDE.md</text>
+<text x="822" y="117" class="s" text-anchor="start">AI/  rules, tasks, plans</text>
+<text x="822" y="133" class="s" text-anchor="start">.claude/  agents, skills,</text>
+<text x="822" y="149" class="s" text-anchor="start">hooks, board tool</text>
+<polyline points="210,120 310,120" class="a" marker-end="url(#head)"/>
+<text x="260" y="96" class="l" text-anchor="middle">/harness-setup</text>
+<text x="260" y="110" class="l" text-anchor="middle">asks</text>
+<polyline points="470,120 560,120" class="a" marker-end="url(#head)"/>
+<text x="515" y="110" class="l" text-anchor="middle">build.py</text>
+<polyline points="725,120 810,120" class="a" marker-end="url(#head)"/>
+<text x="768" y="96" class="l" text-anchor="middle">unzip,</text>
+<text x="768" y="110" class="l" text-anchor="middle">SETUP.md</text>
+<text x="885" y="46" class="b" text-anchor="middle">first session: /supervisor</text>
+<polyline points="125,180 125,250 850,250 850,180" class="a" marker-end="url(#head)"/>
+<text x="482" y="242" class="l" text-anchor="middle">/harness-update: a new toolkit version replaces the files the project never edited and offers a merge for the edited ones</text>
+<polyline points="70,180 70,306 925,306 925,180" class="a" marker-end="url(#head)"/>
+<text x="492" y="298" class="l" text-anchor="middle">/make-expert: adds an expert session to a running project (its home folder and its own checkout)</text>
+</svg>

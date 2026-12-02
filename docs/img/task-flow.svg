@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 480" width="980" height="480" role="img" aria-label="The task states: from an idea in 00-Conception to 07-Done, with the points where a person decides">
+<title>The task states: from an idea in 00-Conception to 07-Done, with the points where a person decides</title>
+<style>svg{--bg:#ffffff;--ink:#1f2328;--muted:#57606a;--line:#6e7781;--human-bg:#fff8c5;--human-line:#d4a72c;--sup-bg:#ddf4ff;--sup-line:#54aeff;--agent-bg:#dafbe1;--agent-line:#4ac26b;--files-bg:#f6f8fa;--files-line:#afb8c1;--expert-bg:#fbefff;--expert-line:#c297ff;--repo-bg:#fff1e5;--repo-line:#fb8f44;--frame-bg:#ffffff;--frame-line:#d0d7de;}@media (prefers-color-scheme: dark){svg{--bg:#0d1117;--ink:#e6edf3;--muted:#9198a1;--line:#8b949e;--human-bg:#3b2e00;--human-line:#bb8009;--sup-bg:#0c2d6b;--sup-line:#388bfd;--agent-bg:#12261e;--agent-line:#2ea043;--files-bg:#161b22;--files-line:#484f58;--expert-bg:#2a1a45;--expert-line:#8957e5;--repo-bg:#3d1e00;--repo-line:#bd561d;--frame-bg:#0d1117;--frame-line:#30363d;}}text{font-family:-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;fill:var(--ink)}.bg{fill:var(--bg)}.box{stroke-width:1.5}.dashed{stroke-dasharray:6 4}.t{font-size:14px;font-weight:600}.ts{font-size:12.5px;font-weight:600}.s{font-size:12px;fill:var(--muted)}.b{font-size:12px}.h{font-size:13px;font-weight:600;fill:var(--muted);letter-spacing:.04em}.l{font-size:11.5px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}.a{fill:none;stroke:var(--line);stroke-width:1.5}.head{fill:var(--line)}.ah{fill:none;stroke:var(--human-line);stroke-width:2}.headh{fill:var(--human-line)}.band{fill:var(--human-bg);opacity:.55}.life{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}.human{fill:var(--human-bg);stroke:var(--human-line)}.sup{fill:var(--sup-bg);stroke:var(--sup-line)}.agent{fill:var(--agent-bg);stroke:var(--agent-line)}.files{fill:var(--files-bg);stroke:var(--files-line)}.expert{fill:var(--expert-bg);stroke:var(--expert-line)}.repo{fill:var(--repo-bg);stroke:var(--repo-line)}.frame{fill:var(--frame-bg);stroke:var(--frame-line)}</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker><marker id="head-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="head"/></marker><marker id="headh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="headh"/></marker><marker id="headh-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="headh"/></marker></defs>
+<rect width="980" height="480" rx="10" class="bg"/>
+<rect x="20" y="96" width="124" height="122" rx="8" class="box files"/>
+<text x="82.0" y="118" class="ts" text-anchor="middle">00 Conception</text>
+<text x="82.0" y="140" class="s" text-anchor="middle">an idea or</text>
+<text x="82.0" y="156" class="s" text-anchor="middle">problem,</text>
+<text x="82.0" y="172" class="s" text-anchor="middle">written down</text>
+<text x="82.0" y="204" class="s" text-anchor="middle">waits on: —</text>
+<rect x="156" y="96" width="124" height="122" rx="8" class="box files"/>
+<text x="218.0" y="118" class="ts" text-anchor="middle">01 Refinement</text>
+<text x="218.0" y="140" class="s" text-anchor="middle">approach, scope,</text>
+<text x="218.0" y="156" class="s" text-anchor="middle">acceptance,</text>
+<text x="218.0" y="172" class="s" text-anchor="middle">questions, plan</text>
+<text x="218.0" y="204" class="s" text-anchor="middle">waits on: supervisor</text>
+<polyline points="144,146 156,146" class="a" marker-end="url(#head)"/>
+<rect x="292" y="96" width="124" height="122" rx="8" class="box files"/>
+<text x="354.0" y="118" class="ts" text-anchor="middle">02 Ready</text>
+<text x="354.0" y="140" class="s" text-anchor="middle">approved,</text>
+<text x="354.0" y="156" class="s" text-anchor="middle">unblocked, waits</text>
+<text x="354.0" y="172" class="s" text-anchor="middle">for the start</text>
+<text x="354.0" y="204" class="s" text-anchor="middle">waits on: —</text>
+<polyline points="280,146 292,146" class="ah" marker-end="url(#headh)"/>
+<rect x="428" y="96" width="124" height="122" rx="8" class="box agent"/>
+<text x="490.0" y="118" class="ts" text-anchor="middle">03 Implementation</text>
+<text x="490.0" y="140" class="s" text-anchor="middle">an executor</text>
+<text x="490.0" y="156" class="s" text-anchor="middle">works on the</text>
+<text x="490.0" y="172" class="s" text-anchor="middle">task's branch</text>
+<text x="490.0" y="204" class="s" text-anchor="middle">waits on: executor</text>
+<polyline points="416,146 428,146" class="ah" marker-end="url(#headh)"/>
+<rect x="564" y="96" width="124" height="122" rx="8" class="box agent"/>
+<text x="626.0" y="118" class="ts" text-anchor="middle">04 CodeReview</text>
+<text x="626.0" y="140" class="s" text-anchor="middle">a reviewer checks</text>
+<text x="626.0" y="156" class="s" text-anchor="middle">the pull request</text>
+<text x="626.0" y="172" class="s" text-anchor="middle">and its impact</text>
+<text x="626.0" y="204" class="s" text-anchor="middle">waits on: reviewer</text>
+<polyline points="552,146 564,146" class="a" marker-end="url(#head)"/>
+<rect x="700" y="96" width="124" height="122" rx="8" class="box files"/>
+<text x="762.0" y="118" class="ts" text-anchor="middle">06 Deploy</text>
+<text x="762.0" y="140" class="s" text-anchor="middle">landed; deployed</text>
+<text x="762.0" y="156" class="s" text-anchor="middle">and checked on</text>
+<text x="762.0" y="172" class="s" text-anchor="middle">the target</text>
+<text x="762.0" y="204" class="s" text-anchor="middle">waits on: supervisor</text>
+<polyline points="688,146 700,146" class="a" marker-end="url(#head)"/>
+<rect x="836" y="96" width="124" height="122" rx="8" class="box repo"/>
+<text x="898.0" y="118" class="ts" text-anchor="middle">07 Done</text>
+<text x="898.0" y="140" class="s" text-anchor="middle">finished and</text>
+<text x="898.0" y="156" class="s" text-anchor="middle">verified; agent</text>
+<text x="898.0" y="172" class="s" text-anchor="middle">tokens logged</text>
+<text x="898.0" y="204" class="s" text-anchor="middle">waits on: —</text>
+<polyline points="824,146 836,146" class="a" marker-end="url(#head)"/>
+<rect x="224.0" y="30" width="124" height="40" rx="20" class="box human"/>
+<text x="286.0" y="47" class="b" text-anchor="middle">you approve the</text>
+<text x="286.0" y="62" class="b" text-anchor="middle">approach (and plan)</text>
+<line x1="286.0" y1="70" x2="286.0" y2="138" class="ah dashed"/>
+<rect x="360.0" y="30" width="124" height="40" rx="20" class="box human"/>
+<text x="422.0" y="47" class="b" text-anchor="middle">you say</text>
+<text x="422.0" y="62" class="b" text-anchor="middle">"start"</text>
+<line x1="422.0" y1="70" x2="422.0" y2="138" class="ah dashed"/>
+<text x="694.0" y="47" class="s" text-anchor="middle">reviewer approves,</text>
+<text x="694.0" y="62" class="s" text-anchor="middle">supervisor lands</text>
+<line x1="694.0" y1="70" x2="694.0" y2="138" class="a dashed"/>
+<polyline points="594,218 594,242 522,242 522,218" class="a" marker-end="url(#head)"/>
+<text x="558.0" y="260" class="l" text-anchor="middle">changes needed</text>
+<rect x="468" y="340" width="200" height="104" rx="8" class="box human"/>
+<text x="568" y="362" class="ts" text-anchor="middle">05 UserReview</text>
+<text x="568" y="384" class="s" text-anchor="middle">a decision that came up,</text>
+<text x="568" y="400" class="s" text-anchor="middle">or a check of the result</text>
+<text x="568" y="416" class="s" text-anchor="middle">(optional detour)</text>
+<text x="568" y="434" class="s" text-anchor="middle">waits on: you</text>
+<polyline points="448,218 448,390 468,390" class="ah dashed" marker-end="url(#headh)" marker-start="url(#headh-start)"/>
+<polyline points="640,218 640,340" class="ah dashed" marker-end="url(#headh)"/>
+<polyline points="668,390 744,390 744,218" class="ah dashed" marker-end="url(#headh)"/>
+<text x="682" y="412" class="l" text-anchor="start">after your answer: on to 06 or 07,</text>
+<text x="682" y="426" class="l" text-anchor="start">or back to 03 for a fix round</text>
+<rect x="20" y="340" width="220" height="104" rx="8" class="box files"/>
+<text x="130" y="362" class="ts" text-anchor="middle">08 Dropped</text>
+<text x="130" y="384" class="s" text-anchor="middle">rejected, duplicate or obsolete;</text>
+<text x="130" y="400" class="s" text-anchor="middle">the reason is in the log</text>
+<text x="130" y="416" class="s" text-anchor="middle">(from any state before 07)</text>
+<polyline points="82,218 82,340" class="a dashed" marker-end="url(#head)"/>
+<text x="490" y="468" class="s" text-anchor="middle">Shorter paths: a research task goes 03 → 07 (no branch, review or deploy) · nothing to deploy: straight to 07 · without code review: 03 lands</text>
+</svg>

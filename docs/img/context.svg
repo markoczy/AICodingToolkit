@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 520" width="980" height="520" role="img" aria-label="Context management: the supervisor's context is disposable because the live state is on disk and a hook puts it back">
+<title>Context management: the supervisor's context is disposable because the live state is on disk and a hook puts it back</title>
+<style>svg{--bg:#ffffff;--ink:#1f2328;--muted:#57606a;--line:#6e7781;--human-bg:#fff8c5;--human-line:#d4a72c;--sup-bg:#ddf4ff;--sup-line:#54aeff;--agent-bg:#dafbe1;--agent-line:#4ac26b;--files-bg:#f6f8fa;--files-line:#afb8c1;--expert-bg:#fbefff;--expert-line:#c297ff;--repo-bg:#fff1e5;--repo-line:#fb8f44;--frame-bg:#ffffff;--frame-line:#d0d7de;}@media (prefers-color-scheme: dark){svg{--bg:#0d1117;--ink:#e6edf3;--muted:#9198a1;--line:#8b949e;--human-bg:#3b2e00;--human-line:#bb8009;--sup-bg:#0c2d6b;--sup-line:#388bfd;--agent-bg:#12261e;--agent-line:#2ea043;--files-bg:#161b22;--files-line:#484f58;--expert-bg:#2a1a45;--expert-line:#8957e5;--repo-bg:#3d1e00;--repo-line:#bd561d;--frame-bg:#0d1117;--frame-line:#30363d;}}text{font-family:-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;fill:var(--ink)}.bg{fill:var(--bg)}.box{stroke-width:1.5}.dashed{stroke-dasharray:6 4}.t{font-size:14px;font-weight:600}.ts{font-size:12.5px;font-weight:600}.s{font-size:12px;fill:var(--muted)}.b{font-size:12px}.h{font-size:13px;font-weight:600;fill:var(--muted);letter-spacing:.04em}.l{font-size:11.5px;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}.a{fill:none;stroke:var(--line);stroke-width:1.5}.head{fill:var(--line)}.ah{fill:none;stroke:var(--human-line);stroke-width:2}.headh{fill:var(--human-line)}.band{fill:var(--human-bg);opacity:.55}.life{stroke:var(--line);stroke-width:1;stroke-dasharray:3 4}.human{fill:var(--human-bg);stroke:var(--human-line)}.sup{fill:var(--sup-bg);stroke:var(--sup-line)}.agent{fill:var(--agent-bg);stroke:var(--agent-line)}.files{fill:var(--files-bg);stroke:var(--files-line)}.expert{fill:var(--expert-bg);stroke:var(--expert-line)}.repo{fill:var(--repo-bg);stroke:var(--repo-line)}.frame{fill:var(--frame-bg);stroke:var(--frame-line)}</style>
+<defs><marker id="head" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="head"/></marker><marker id="head-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="head"/></marker><marker id="headh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="headh"/></marker><marker id="headh-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M10,0 L0,5 L10,10 z" class="headh"/></marker></defs>
+<rect width="980" height="520" rx="10" class="bg"/>
+<rect x="30" y="60" width="270" height="190" rx="8" class="box sup"/>
+<text x="42" y="82" class="t" text-anchor="start">Supervisor's context</text>
+<text x="42" y="101" class="s" text-anchor="start">the conversation, tool output,</text>
+<text x="42" y="117" class="s" text-anchor="start">agent results</text>
+<text x="42" y="133" class="s" text-anchor="start"></text>
+<text x="42" y="149" class="s" text-anchor="start">re-read in full at every turn, so its</text>
+<text x="42" y="165" class="s" text-anchor="start">size is the main cost</text>
+<text x="42" y="181" class="s" text-anchor="start"></text>
+<text x="42" y="197" class="s" text-anchor="start">lost at a compaction, a /clear</text>
+<text x="42" y="213" class="s" text-anchor="start">or a new session</text>
+<text x="660" y="44" class="h" text-anchor="middle">ON DISK, VERSIONED: THE REAL MEMORY</text>
+<rect x="520" y="60" width="280" height="84" rx="8" class="box files"/>
+<text x="532" y="82" class="t" text-anchor="start">AI/SupervisorHandover.md</text>
+<text x="532" y="101" class="s" text-anchor="start">live state only: running tasks, agents,</text>
+<text x="532" y="117" class="s" text-anchor="start">open decisions, notes; rewritten at</text>
+<text x="532" y="133" class="s" text-anchor="start">every step, a screen or two</text>
+<rect x="520" y="156" width="280" height="84" rx="8" class="box files"/>
+<text x="532" y="178" class="t" text-anchor="start">Task files</text>
+<text x="532" y="197" class="s" text-anchor="start">the memory of each task: questions,</text>
+<text x="532" y="213" class="s" text-anchor="start">answers, decisions, log; an answered</text>
+<text x="532" y="229" class="s" text-anchor="start">question is never asked twice</text>
+<rect x="520" y="252" width="280" height="68" rx="8" class="box files"/>
+<text x="532" y="274" class="t" text-anchor="start">Report files (not versioned)</text>
+<text x="532" y="293" class="s" text-anchor="start">an agent's details go here; only its short</text>
+<text x="532" y="309" class="s" text-anchor="start">final message enters the context</text>
+<polyline points="300,100 520,100" class="a" marker-end="url(#head)"/>
+<text x="410" y="92" class="l" text-anchor="middle">updated at every step</text>
+<polyline points="300,196 520,196" class="a" marker-end="url(#head)"/>
+<text x="410" y="188" class="l" text-anchor="middle">every result, at once (tb)</text>
+<polyline points="520,286 300,232" class="a dashed" marker-end="url(#head)"/>
+<text x="404" y="280" class="l" text-anchor="middle">opened only for a detail</text>
+<rect x="30" y="350" width="270" height="110" rx="8" class="box human"/>
+<text x="42" y="372" class="t" text-anchor="start">Compaction, /clear, new session</text>
+<text x="42" y="391" class="s" text-anchor="start">the window is full (300k by default),</text>
+<text x="42" y="407" class="s" text-anchor="start">the session sat idle, or a task</text>
+<text x="42" y="423" class="s" text-anchor="start">landed and nothing is running;</text>
+<text x="42" y="439" class="s" text-anchor="start">the summary keeps almost nothing</text>
+<rect x="520" y="350" width="280" height="110" rx="8" class="box agent"/>
+<text x="532" y="372" class="t" text-anchor="start">Reload hook (SessionStart)</text>
+<text x="532" y="391" class="s" text-anchor="start">prints the supervisor skill and the</text>
+<text x="532" y="407" class="s" text-anchor="start">handover back into the context,</text>
+<text x="532" y="423" class="s" text-anchor="start">within a size budget;</text>
+<text x="532" y="439" class="s" text-anchor="start">the supervisor carries on</text>
+<polyline points="165,250 165,350" class="a" marker-end="url(#head)"/>
+<text x="171" y="304" class="l" text-anchor="start">context lost</text>
+<polyline points="300,405 520,405" class="a" marker-end="url(#head)"/>
+<text x="410" y="397" class="l" text-anchor="middle">fires</text>
+<polyline points="840,100 880,100 880,405 800,405" class="a" marker-end="url(#head)"/>
+<text x="886" y="256" class="l" text-anchor="start">reads</text>
+<polyline points="800,100 840,100" class="a"/>
+<polyline points="660,460 660,490 14,490 14,150 30,150" class="a" marker-end="url(#head)"/>
+<text x="380" y="482" class="l" text-anchor="middle">role and live state are back</text>
+</svg>
