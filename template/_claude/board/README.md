@@ -45,6 +45,10 @@ the watcher use only the standard library; the web board needs Flask and markdow
 | `section ID NAME --text/--file` | rewrite Problem, Approach or Acceptance |
 | `serve [--no-update] [--port N] [--idle-exit MIN] [--no-commit]` | run the web board; it updates the checkout periodically unless `--no-update`; `--idle-exit MIN` stops it after MIN minutes without any request (the watcher starts its board so; by hand: no idle exit); it commits its own answers and notes when `local.json` has `board_commits` on, unless `--no-commit` (see Board commits) |
 | `watch [--for DEV] [--once] [--quiet S] [--hold S] [--no-server] [--no-update] [--update-seconds N] [--port N] [--no-parent-check]` | update the checkout periodically, wait for input for the supervisor (with `--for DEV`: for that dev's coordinator, see Coordinator watcher), print it, exit; `--quiet` and `--hold` override `watch.quiet_seconds` and `watch.hold_seconds` for this watcher; it stops when its session ends unless `--no-parent-check` (see Lifecycle) |
+| `run [--by WHO] RESOURCE [-- COMMAND ...]` | run a heavy command in a slot of its resource (see Slots for heavy commands): the resource's `command` of `board.json`, or the one after `--`. Exit code: the command's own; `75` with a `BUSY: ...` line when no slot is free or free memory is under the floor (nothing was run). The run is recorded in the machine's ledger. Options go before the resource |
+| `slots` | the resources, how many of each one's slots are in use and by whom, the free memory and the slots folder |
+| `slots set RESOURCE [--slots N] [--min-free-mb MB] [--clear]` | this machine's own number of slots and memory floor of a resource (`machine.json` in the slots folder); `--clear` goes back to `board.json`'s values |
+| `runs [RESOURCE] [--head REV] [--last N] [--all]` | the recorded runs of this repository, newest first (`--all`: of every repository on the machine). With `--head`: exit 0 when the resource passed on that revision with a clean tree, else 1; REV is a commit hash, at least 7 of its first characters, or an svn revision number |
 | `done "MESSAGE" [--no-push]` | the supervisor's end of a wake: the check (any problem: printed, exit 1, nothing committed), then one commit of the task files (`watch.update_paths`, plus the `handover` file when it lies outside them) through the vcs backend: git `add -A` of those paths, commit and push (`--no-push`: commit only); svn `add --force` and commit. The message gets the prefix `tasks: ` unless it has it. Refused off the main line like every write; nothing to commit: says so, exit 0. Prints `committed a1b2c3d (tasks: ...); pushed` / `committed r57 (tasks: ...)` |
 
 States can be given as `02-Ready`, `02`, `2` or `ready`. Every write command takes `--by` (default
@@ -97,6 +101,7 @@ Plain JSON; keys starting with `_` are ignored (use them for comments). Paths ar
 | `default_owner` | none | the person a task's `owner: null` means (`"Alex"`); must be one of `people`. Without it `null` means unowned and the owner filters have no default person |
 | `host`, `port` | `127.0.0.1`, `5070` | web board address; `host` is loopback only (no authentication; `allowed_hosts` in `local.json` opens the board to the network, see there); `tb serve --port N` / `tb watch --port N` override the port |
 | `refresh_seconds` | `5` | how often the web board checks for file changes |
+| `resources` | `{}` | the commands that are heavy on the machine, run through `tb run <name>` (see Slots for heavy commands): `{"suite": {"slots": 1, "command": "python -m pytest -q", "min_free_mb": 3000}}`. `slots` (default `1`, 1 to 64): how many of its commands run at once on a machine; `command` (optional): what `tb run <name>` runs without a command of its own, through the shell; `min_free_mb` (default `0` = no floor): the free memory a run needs to start. Names are lowercase words |
 | `watch.quiet_seconds` | `120` | the watcher reports after this long without further input |
 | `watch.hold_seconds` | `0` | the watcher reports only when at least this long passed since the first input of the batch (a whole number of seconds; `0` = no hold); the hold starts when the first board line or waking INCOMING key is seen, so several answers over a slow conversation become one wake. `Wake now` overrides it; an update conflict or failure (exit 3) is never held |
 | `watch.poll_seconds` | `5` | how often the watcher looks at the files |
@@ -415,6 +420,53 @@ the files (session start and `tb watch --once` show it). While nothing arrives t
 never exits; it costs no model usage. The supervisor's end of a wake is `tb done "<message>"`: the check, then
 one commit (and push) of the task files, so the next `watch` starts from a clean checkout.
 
+## Slots for heavy commands
+
+Several agents work on one machine at the same time, each in a worktree or working copy of its own. What
+overloads the machine is not their number but a few commands: the full test suite with its parallel workers, a
+data rebuild. A project names those as `resources` in `board.json`, and the agents run them through `tb run`:
+
+```bash
+tb run --by "executor T012" suite                 # the resource's command from board.json
+tb run suite -- python -m pytest test/ -q -n 6    # a command of its own in the same slot
+tb slots                                          # who holds what, and the free memory
+tb runs suite --head 1d98eafb                     # did the suite pass on this head? exit 0 = yes
+```
+
+- **A slot is taken by a command, not by an agent**, and only while the command runs. Everything else an agent
+  does (reading, editing, the test files it works on) is not limited.
+- **One folder per machine and user** holds the locks, this machine's values and the ledger: `~/.claude/tb-slots`,
+  or the folder the environment variable `TB_SLOTS_DIR` names. It is outside every checkout on purpose: each
+  worktree has its own copy of `.claude/board/`, so a lock file there would exclude nobody. Every project on the
+  machine that names a resource `suite` shares its slots. Where agents run in a sandbox that cannot write to
+  the home folder, set `TB_SLOTS_DIR` (the `env` of `.claude/settings.json`) to a folder all of them can write;
+  a folder that cannot be used fails the run with an error, it never runs unguarded.
+- **A slot is an OS lock** on `<resource>.<n>.lock`, held by the running `tb run`. The OS releases it when that
+  process ends, so there is no time limit to guess and a crashed agent holds nothing. Elsewhere than on Windows
+  the command inherits the lock: it stays taken while the command lives, also when `tb` itself was killed. On
+  Windows a killed `tb run` frees the slot although its command may still run.
+- **Nothing waits in a queue.** Without a free slot `tb run` prints `BUSY: suite 1/1 in use, held by executor
+  T003 (pid 4711) since 17:02, 4 min, in <folder>` and ends with exit code 75; nothing was run, and the agent
+  gives the same command again later. An agent command has a time limit that waiting would use up.
+- **The memory floor** (`min_free_mb`) is measured when the command is about to start (Linux: `MemAvailable`;
+  Windows: available physical memory; macOS: free, inactive and speculative pages). Below it the answer is
+  `BUSY` as well. Where it cannot be measured there is no floor. It is a check at the start, not a limit on
+  what the command uses afterwards: a machine that must survive anything needs the operating system's own
+  protection as well (on Linux `earlyoom` or `systemd-oomd`).
+- **The machine decides the numbers.** `board.json` holds the project's defaults; `tb slots set suite --slots 1
+  --min-free-mb 4000` writes this machine's own values into `machine.json` in the slots folder, for every
+  worktree and project on it.
+- **The ledger** (`runs.jsonl` in the slots folder, the newest 500 runs) records each run: resource, command,
+  exit code, duration, who, and the revision it ran on with whether the tree was clean (git: the commit, and
+  untracked files count as changes; svn: the working copy's revision, so run `svn update` after a commit when
+  the revision matters). `tb runs <resource> --head <revision>` is how a reviewer sees that the suite already
+  passed on the head it reviews. The ledger is evidence between the agents of one machine, not a security
+  boundary.
+- A `tb run` that is ended (SIGTERM) asks its command to end, kills it after 10 seconds, and records the run
+  with exit code 143.
+
+The rule for the agents is in `AI/Testing.md` ("Heavy commands take a slot").
+
 ## Board commits
 
 In a coordinator's checkout (`local.json` `"board_commits": true`, set by `tb me <dev> --board-commits on`, which
@@ -522,6 +574,7 @@ Who ends when (no process outlives its session for long, and the port is free ag
     session.py        the watcher's parent-process check (exit 4)
     idle.py           the idle exit of a watcher-started board
     winproc.py        no console window for git/svn children on Windows
+    slots.py          slots for heavy commands, this machine's values and the run ledger (tb run, slots, runs)
     vcs/              the version control backends: __init__.py (interface, review field), git.py, svn.py
     web/              Flask app, templates, static (base.css holds the colour tokens), options.py (question options)
   tests/              pytest suite: python -m pytest .claude/board/tests -q (throw-away git and svn repositories)

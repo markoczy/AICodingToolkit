@@ -15,3 +15,12 @@ def private_write_lock(tmp_path_factory, monkeypatch):
     monkeypatch.setattr(store, "LOCK_PATH", path)
     monkeypatch.setenv("TB_WRITE_LOCK", path)
     return path
+
+
+@pytest.fixture(autouse=True)
+def private_slots_dir(tmp_path_factory, monkeypatch):
+    """Every test gets its own slots folder (never the machine's ~/.claude/tb-slots); child processes find it
+    through TB_SLOTS_DIR."""
+    path = str(tmp_path_factory.mktemp("slots"))
+    monkeypatch.setenv("TB_SLOTS_DIR", path)
+    return path

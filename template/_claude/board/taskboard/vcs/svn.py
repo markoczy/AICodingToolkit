@@ -92,6 +92,25 @@ def svn_location(path: str) -> str | None:
     return result.stdout.strip() or None
 
 
+def work_state(path: str) -> dict:
+    """Project (the repository's UUID), the working copy's revision at path and whether it has local changes
+    (unversioned files don't count). A working copy of mixed revisions reports the revision of path itself:
+    run `svn update` after a commit, before a run whose revision matters."""
+    def out(*args: str) -> str | None:
+        try:
+            result = subprocess.run(["svn", "--non-interactive", *args], capture_output=True, text=True,
+                                    timeout=60, stdin=subprocess.DEVNULL, env=svn_env(), encoding="utf-8",
+                                    errors="replace", creationflags=no_window_flags())
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return result.stdout.strip() if result.returncode == 0 else None
+
+    status = out("status", "-q", path)
+    return {"project": out("info", "--show-item", "repos-uuid", path) or None,
+            "head": out("info", "--show-item", "revision", path) or None,
+            "dirty": None if status is None else bool(status)}
+
+
 def _line_root(main_branch: str) -> str:
     """`trunk`, `^/trunk` or `/trunk` -> `^/trunk`."""
     return "^/" + main_branch.strip().lstrip("^").strip("/")
@@ -369,6 +388,9 @@ class SvnBackend(Backend):
 
     def move_file(self, repo_root: str, src: str, dst: str) -> str:
         return svn_mv(repo_root, src, dst)
+
+    def work_state(self, path: str) -> dict:
+        return work_state(path)
 
     def update(self, config: dict, lock_wait: float = 5.0) -> UpdateResult:
         return svn_update(config, lock_wait)

@@ -36,7 +36,9 @@ comments{{else}}land, don't create or delete branches{{/if}}. `Write` is only fo
    <branch>` (prints the path). Never change the main checkout. Remove it when done:
    `sv wt remove review-<id lowercase> --force` (it only holds build output).
 {{/if}}
-3. Run the full test suite on the branch.
+3. Run the tests as `AI/Testing.md` ("Heavy commands take a slot") says: the full suite through `tb run`, and
+   not again when `tb runs <resource> --head <the head you review>` shows that it passed on this head; then run
+   the test files the change adds or touches. A project without resources: run the full suite on the branch.
 4. Review the diff:
    - **Intent:** does it implement the task or plan, all of it, and nothing unrequested? Flag scope creep and
      silent behavior changes.

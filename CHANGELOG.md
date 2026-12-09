@@ -7,6 +7,51 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.7.0 - 2026-12-09
+
+Slots for heavy commands. Several agents work on one machine at once, and what overloads it is not their number
+but a few commands, above all several full test suites with their parallel workers. A project now names those
+as `resources` in `.claude/board/board.json`, and the board tool runs them one at a time per machine:
+
+- `tb run [--by WHO] <resource> [-- <command>]` runs the command in a slot of its resource. Without a free slot,
+  or with less free memory than the resource's `min_free_mb`, it prints `BUSY: ...` and ends with exit code 75;
+  nothing was run then. A slot is an OS lock held while the command runs, so a crashed agent holds nothing.
+- The locks live in one folder per machine and user (`~/.claude/tb-slots`, or `TB_SLOTS_DIR`), shared by every
+  worktree, working copy and project on it. `tb slots` shows who holds what; `tb slots set <resource> --slots N
+  --min-free-mb MB` writes this machine's own numbers.
+- Every run is recorded with the revision it ran on. `tb runs <resource> --head <revision>` exits 0 when the
+  resource passed on that revision with a clean tree.
+
+A project without `resources` behaves as before. Reference: `.claude/board/README.md`, "Slots for heavy
+commands".
+
+**For the agents**
+
+- Executors and reviewers: the full test suite and the other commands `tb slots` lists run only through
+  `tb run`, never directly (`AI/Testing.md`, "Heavy commands take a slot"). `BUSY` and exit code 75 mean nothing
+  ran: go on with other work or wait, and give the same command again after a few minutes.
+- Executors: run the full suite on the committed head you hand back, so that its record counts.
+- Reviewers: do not repeat a full suite that passed on the head you review (`tb runs <resource> --head
+  <revision>` exits 0); run the test files the change adds or touches instead.
+- Supervisor: `tb slots` shows what runs. The slots limit what agents run; how many agents you start is still
+  your and the user's decision. Never raise a machine's numbers (`tb slots set`) without the user.
+
+**Upgrade steps**
+
+- Add the resources to `.claude/board/board.json`, with the user: at least the full suite, e.g.
+  `"resources": {"suite": {"slots": 1, "command": "<the command that runs every test>"}}`; `AI/Context.md`
+  ("Testing") names that command. Until then nothing is limited.
+- On each machine that runs agents, set its numbers when the defaults do not fit: `tb slots set suite --slots 1
+  --min-free-mb <MB>`.
+- Agents that run in a sandbox without write access to the home folder: set `TB_SLOTS_DIR` in the `env` of
+  `.claude/settings.json` to a folder all of them can write.
+- A rule about parallel suites that the handover or `AI/Context.md` carries by hand can go once the resource is
+  in place.
+
+**Settings**
+
+- None in the answers. `resources` in `board.json`, default: absent (no slots).
+
 ## 1.6.0 - 2026-12-01
 
 The web board can be opened from other machines. A checkout's `.claude/board/local.json` takes a new optional

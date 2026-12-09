@@ -137,6 +137,8 @@ tb decide T012 "start approved" --decided-by Alex
 tb move T012 ready            # refused with the reason when a precondition is not met
 tb done "T012 answered"       # check, commit (and push) the task files in one call
 tb serve                      # the web board alone
+tb run suite                  # a heavy command in a slot: one at a time per machine
+tb slots                      # who holds which slot, and the free memory
 ```
 
 Rules the tool enforces so that people and agents cannot break the board by accident:

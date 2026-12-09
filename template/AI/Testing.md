@@ -59,3 +59,25 @@ to change it). A task file that asks for more or less in its Acceptance wins for
 - The reviewer judges tests against this level: a missing test the level requires is a finding; a test the level
   does not require is not asked for.
 {{/if}}
+
+## Heavy commands take a slot
+
+Several agents work on this machine at the same time, and it cannot carry several full test suites at once. The
+commands that are heavy on the machine are therefore named as `resources` in `.claude/board/board.json`: the
+full suite, and whatever else this project lists. `tb slots` (`tb` = `{{python}} .claude/board/tb.py`) prints
+them, with who runs one right now.
+
+- Run such a command only through `tb run --by "<your role> <task id>" <resource>`; a command of your own that
+  is as heavy runs as `tb run <resource> -- <command>`. Never start it directly. The test files you are working
+  on are not heavy: run those directly, as often as you need.
+- `BUSY: ...` and exit code 75 mean that no slot was free or the machine was short of memory: nothing was run.
+  Go on with other work of your task or wait, and give the same command again after a few minutes. Never run
+  the command directly instead, and never stop the one that holds the slot.
+- Every run is recorded with the revision it ran on and whether the tree was clean. Run the full suite on the
+  committed head you hand back, so that the record counts; a run on uncommitted changes is recorded as such.
+{{#if review}}
+- The reviewer does not repeat a full suite that already passed on the head it reviews: `tb runs <resource>
+  --head <revision>` exits 0 when a run passed on that revision with a clean tree. It then runs only the test
+  files the change adds or touches, and runs the full suite itself (through `tb run`) when that command exits 1.
+{{/if}}
+- A project that lists no resources has no slots: `tb slots` says so, and the commands run directly.

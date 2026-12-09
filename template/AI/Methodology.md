@@ -541,6 +541,11 @@ start approval).
   checkout. Independent tasks run in parallel, each on its own branch.
 - **Tell agents to save tokens:** reuse what is already computed, no repeated full runs or rebuilds, no idle
   polling, stop and report instead of guessing.
+- **Heavy commands take a slot.** The commands that are heavy on the machine (the full test suite, and what
+  else `resources` in `.claude/board/board.json` names) run only through `tb run <resource>`: as many at once as
+  the machine carries, whichever agent starts them, and each run is recorded with its revision (`AI/Testing.md`,
+  "Heavy commands take a slot"). `tb slots` shows who holds a slot. This limits what the agents run; how many
+  agents work at once is a separate decision, for cost.
 - **Agents never kill processes by image name** (e.g. all `python` or `node` processes): stop a process by its
   id or port.
 - **Short final messages, details in report files.** An agent's final message lands in the supervisor's

@@ -54,6 +54,12 @@ checked){{/if}}. Every executor{{#if review}} and reviewer{{/if}} reads it compl
 Optional: give the web board the project's look by dropping a mark, a favicon and a background picture into
 `.claude/board/brand/` (the README there lists the file names; nothing to configure).
 
+Name the commands that are heavy on your machine, above all the full test suite, as `resources` in
+`.claude/board/board.json`, e.g. `"resources": {"suite": {"command": "<the command that runs every test>"}}`.
+Agents then run them through `tb run suite`, one at a time on a machine however many agents work, and the
+reviewer does not repeat a suite that already passed on the same head (`.claude/board/README.md`, "Slots for
+heavy commands"). Without the key nothing is limited.
+
 Review `.claude/agents/*.md` once: the templates speak of tests, docs and data in general terms; add the one or
 two project-specific lines that matter (e.g. the test command, the reference data agents may use read-only).
 

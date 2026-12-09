@@ -20,10 +20,13 @@ DEFAULT_CONFIG = os.path.join(BOARD_DIR, "board.json")
 
 CONFIG_KEYS = {"title", "repo_root", "vcs", "main_branch", "ownership", "plans_dir", "types", "roles", "host",
                "port", "refresh_seconds", "watch", "sources", "people", "default_owner", "handover", "type_rules",
-               "reload"}
+               "reload", "resources"}
 SOURCE_KEYS = {"name", "root", "prefix", "editable"}
 WATCH_KEYS = {"quiet_seconds", "poll_seconds", "update_seconds", "update_paths", "update_when_dirty",
               "board_idle_minutes", "hold_seconds"}
+RESOURCE_KEYS = {"slots", "command", "min_free_mb"}
+RESOURCE_NAME = re.compile(r"[a-z][a-z0-9-]*")
+MAX_SLOTS = 64
 HANDOVER_KEYS = {"path", "max_lines", "max_chars", "max_line_chars"}
 HANDOVER_DEFAULTS = {"path": "AI/SupervisorHandover.md", "max_lines": 60, "max_chars": 6000, "max_line_chars": 160}
 RELOAD_KEYS = {"budget_bytes"}
@@ -309,6 +312,36 @@ def _update_paths(value, repo_root: str, must_exist: bool) -> list[str]:
     return paths
 
 
+def _resources(value) -> dict:
+    """
+    `resources` of board.json: the commands that are heavy on the machine, each run through `tb run <name>`
+    (slots.py). {name: {"slots": how many run at once on a machine (default 1), "command": the command of
+    `tb run <name>` without one of its own (optional), "min_free_mb": the free memory a run needs to start
+    (default 0: no floor)}}. A machine overrides slots and min_free_mb with `tb slots set`.
+    """
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise BoardConfigError("resources must be an object like {\"suite\": {\"slots\": 1, \"command\": \"...\"}}")
+    result = {}
+    for name, entry in value.items():
+        if not RESOURCE_NAME.fullmatch(name):
+            raise BoardConfigError(f"resources: the name must be a lowercase word, got {name!r}")
+        if not isinstance(entry, dict) or set(entry) - RESOURCE_KEYS:
+            raise BoardConfigError(f"resources.{name} must be an object with {', '.join(sorted(RESOURCE_KEYS))}")
+        slots, command, floor = entry.get("slots", 1), entry.get("command"), entry.get("min_free_mb", 0)
+        if not isinstance(slots, int) or isinstance(slots, bool) or not 1 <= slots <= MAX_SLOTS:
+            raise BoardConfigError(f"resources.{name}.slots must be a whole number from 1 to {MAX_SLOTS}, "
+                                   f"got {slots!r}")
+        if command is not None and (not isinstance(command, str) or not command.strip()):
+            raise BoardConfigError(f"resources.{name}.command must be non-empty text, got {command!r}")
+        if not isinstance(floor, int) or isinstance(floor, bool) or floor < 0:
+            raise BoardConfigError(f"resources.{name}.min_free_mb must be a whole number of at least 0, "
+                                   f"got {floor!r}")
+        result[name] = {"slots": slots, "command": command, "min_free_mb": floor}
+    return result
+
+
 def _check_reload(reload) -> None:
     """`reload` of local.json: a list of repo-relative paths read by the SessionStart reload hook (not by tb)."""
     if reload is None:
@@ -415,6 +448,7 @@ def validate_board_config(config: dict, base_dir: str = BOARD_DIR) -> dict:
     result["watch"]["hold_seconds"] = check_hold_seconds(result["watch"]["hold_seconds"])
 
     result["handover"] = _handover(config.get("handover"), result["repo_root_path"])
+    result["resources"] = _resources(config.get("resources"))
     _check_reload_budget(config.get("reload"))
 
     sources = config.get("sources")

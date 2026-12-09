@@ -55,7 +55,9 @@ The zip's `SETUP.md` is written for your answers and lists the exact commands. I
 3. `pip install -r .claude/board/requirements.txt`, then `python -m pytest .claude/board/tests -q` as a check.
 4. Fill in `AI/Context.md`: what the project is, its structure, its coding rules, how to test, build and
    deploy. Every executor and reviewer reads it at the start of every run, so keep it short and binding.
-5. `python .claude/board/tb.py me <your name>`, commit, push.
+5. Name the commands that are heavy on your machine, above all the full test suite, as `resources` in
+   `.claude/board/board.json`. Agents then run them one at a time (`tb run`), however many of them work.
+6. `python .claude/board/tb.py me <your name>`, commit, push.
 
 What you now have in the project:
 
@@ -141,5 +143,6 @@ on the board. See [Where the sessions run](deployment.md) and "Experts" in the [
 | The web board is not reachable | the watcher starts it and stops it 15 minutes after its last request; `python .claude/board/tb.py serve` starts it by hand; the port is `port` in `.claude/board/board.json` |
 | The board refuses an answer | `tb me <name>` is not set in this checkout, the checkout is not on the main line, or the task is in `03` or `04` (a question there moves the task to `05-UserReview`) |
 | The watcher reports that the update stopped | the checkout has uncommitted task edits, unpushed commits or has diverged; commit and push, or resolve as the `board-watch` skill describes |
+| The machine slows down or freezes while several agents work | name the full suite as a resource in `board.json`, set this machine's numbers with `tb slots set`, and look at `tb slots` |
 | `tb check` reports problems | each line names the file and the rule; fix through `tb`, never by editing around it |
 | The board from another machine | `allowed_hosts` in `.claude/board/local.json`; see [Where the sessions run](deployment.md#the-web-board-on-the-network) |

@@ -137,5 +137,8 @@ sets this key; it is your decision.
   file and redoing the change with `tb`, never by merging by hand.
 - **One supervisor.** Only it starts code-writing agents, lands and deploys.
 - **Two writers never share a branch or a worktree.** Independent tasks run in parallel, each in its own.
+- **Heavy commands take a slot.** The full test suite and whatever else a project names as a resource run
+  through `tb run`, one at a time per machine however many agents work, in a folder of locks shared by every
+  worktree and project on that machine (`.claude/board/README.md`, "Slots for heavy commands").
 - **An agent stops a process by its id or port**, never by name: another session's board or test run may be a
   process of the same name.

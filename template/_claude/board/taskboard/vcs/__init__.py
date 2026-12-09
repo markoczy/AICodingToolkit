@@ -116,6 +116,14 @@ class Backend:
         holds the write lock and has checked that dst does not exist. Returns how it was moved."""
         raise NotImplementedError
 
+    def work_state(self, path: str) -> dict:
+        """
+        What the checkout at path holds, for the ledger of `tb run` (slots.py): "project" (the same text for the
+        main checkout and every worktree or working copy of one repository), "head" (the revision checked out)
+        and "dirty" (True with uncommitted changes, False when clean). A value that can't be told is None.
+        """
+        return {"project": None, "head": None, "dirty": None}
+
     # ---- the periodic update ----
 
     def update(self, config: dict, lock_wait: float = 5.0) -> UpdateResult:

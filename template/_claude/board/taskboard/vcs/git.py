@@ -209,6 +209,20 @@ def head(config: dict) -> str | None:
     return text if result.returncode == 0 and text else None
 
 
+def work_state(path: str) -> dict:
+    """Project (the repository's common git folder, shared by its worktrees), full HEAD commit and whether the
+    tree at path has uncommitted changes (untracked files count; ignored ones don't)."""
+    def out(*args: str) -> str | None:
+        result = _git(path, *args, timeout=LOCAL_TIMEOUT_SECONDS)
+        return result.stdout.strip() if result is not None and result.returncode == 0 else None
+
+    common = out("rev-parse", "--git-common-dir")
+    status = out("status", "--porcelain")
+    return {"project": os.path.normcase(os.path.realpath(os.path.join(path, common))) if common else None,
+            "head": out("rev-parse", "--verify", "-q", "HEAD") or None,
+            "dirty": None if status is None else bool(status)}
+
+
 def revision(config: dict) -> str | None:
     """The short HEAD commit (`a1b2c3d`), or None."""
     full = head(config)
@@ -518,6 +532,9 @@ class GitBackend(Backend):
 
     def move_file(self, repo_root: str, src: str, dst: str) -> str:
         return git_mv(src, dst)
+
+    def work_state(self, path: str) -> dict:
+        return work_state(path)
 
     def update(self, config: dict, lock_wait: float = 5.0) -> UpdateResult:
         return git_update(config, lock_wait)

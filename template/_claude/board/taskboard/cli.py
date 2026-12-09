@@ -17,9 +17,10 @@ import re
 import socket
 import sys
 import threading
+import time
 from datetime import date
 
-from . import textedit, workflow
+from . import slots, textedit, workflow
 from .config import (BoardConfigError, check_hold_seconds, check_idle_minutes, check_update_seconds,
                      listen_host, load_board_config, local_path_of, schema_of, validate_local)
 from .model import (FILE_PATTERN, STATES, check_tasks, effective_owner, filter_board, format_board, is_id,
@@ -944,6 +945,150 @@ def cmd_watch(config: dict, args) -> int:
                  hold_seconds=hold_seconds)
 
 
+def _resource(config: dict, name: str) -> dict:
+    resources = config["resources"]
+    if name not in resources:
+        known = ", ".join(sorted(resources)) or "none configured"
+        raise CliError(f"{name!r} is not a resource of this board ({known}); resources are listed in board.json "
+                       "under \"resources\"")
+    return resources[name]
+
+
+def cmd_run(config: dict, args) -> int:
+    """
+    Run a heavy command in a slot of its resource (slots.py): the command's own exit code, or slots.BUSY_EXIT
+    when no slot is free or the machine has too little free memory (nothing was run then; run it again later).
+    The run is recorded in the machine's ledger with the revision it ran on.
+    """
+    resource = _resource(config, args.name)
+    # argparse keeps or drops the separating '--' depending on the Python version
+    words = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if words and words[0].startswith("-"):
+        raise CliError(f"tb run [--by WHO] {args.name} [-- <command>]: options go before the resource, the "
+                       f"command after '--' (got {' '.join(words)!r})")
+    if words:
+        command, shell, shown = words, False, " ".join(words)
+    elif resource["command"]:
+        command, shell, shown = resource["command"], True, resource["command"]
+    else:
+        raise CliError(f"resources.{args.name} has no command in board.json: give one after '--' "
+                       f"(tb run {args.name} -- <command>)")
+    try:
+        folder = slots.slots_dir()
+        slots.ensure_folder(folder)
+        count, floor, _own = slots.limits(resource, args.name, folder)
+        cwd = os.getcwd()
+        by = args.by or os.path.basename(cwd) or "someone"
+        started = time.time()
+        slot = slots.acquire(args.name, count, folder, {"by": by, "pid": os.getpid(), "started": started,
+                                                        "cwd": cwd, "command": shown})
+    except slots.SlotsError as exc:
+        raise CliError(str(exc)) from exc
+    if slot is None:
+        held = [slots.describe_holder(info) for info in slots.holders(args.name, count, folder) if info is not None]
+        print(f"BUSY: {args.name} {count}/{count} in use, held by {'; '.join(held) or 'another process'}. Nothing "
+              f"was run. Run the same command again in a few minutes (tb slots shows the state).", flush=True)
+        return slots.BUSY_EXIT
+    try:
+        free = slots.free_memory_mb() if floor else None
+        if free is not None and free < floor:
+            print(f"BUSY: {free} MB of memory are free, {args.name} starts only with {floor} MB or more. Nothing "
+                  f"was run. Run the same command again in a few minutes (tb slots shows the state).", flush=True)
+            return slots.BUSY_EXIT
+        state = backend(config).work_state(cwd)
+        sys.stdout.flush()
+        try:
+            code = slots.run_command(command, shell, slot)
+        except OSError as exc:
+            raise CliError(f"cannot start the command: {exc}") from exc
+    finally:
+        slots.release(slot)
+    ended = time.time()
+    slots.record_run(folder, {"resource": args.name, "command": shown, "exit": code, "started": started,
+                              "ended": ended, "seconds": round(ended - started, 1), "by": by, "cwd": cwd,
+                              "project": state.get("project"), "head": state.get("head"),
+                              "dirty": state.get("dirty")})
+    seconds = int(ended - started)
+    tree = {True: ", with uncommitted changes", False: ", clean"}.get(state.get("dirty"), "")
+    print(f"tb run {args.name}: exit {code} after {seconds // 60}m{seconds % 60:02d}s on "
+          f"{state.get('head') or 'no revision'}{tree}; recorded (tb runs {args.name}).", file=sys.stderr)
+    return code
+
+
+def cmd_slots(config: dict, args) -> int:
+    """Print the resources with their slots, who holds each and the free memory; `set` writes this machine's
+    own number of slots and memory floor of a resource."""
+    try:
+        folder = slots.slots_dir()
+        if args.action == "set":
+            if not args.name:
+                raise CliError("tb slots set <resource> [--slots N] [--min-free-mb MB] [--clear]")
+            if args.slots is None and args.min_free_mb is None and not args.clear:
+                raise CliError("give --slots, --min-free-mb or --clear")
+            _resource(config, args.name)
+            try:
+                entry = slots.set_machine(folder, args.name, args.slots, args.min_free_mb, args.clear)
+            except (ValueError, OSError) as exc:
+                raise CliError(str(exc)) from exc
+            print(f"{args.name} on this machine: " + (", ".join(f"{k} {v}" for k, v in sorted(entry.items()))
+                                                     or "the values of board.json")
+                  + f" ({os.path.join(folder, slots.MACHINE_FILE)})")
+            return 0
+        if args.name or args.slots is not None or args.min_free_mb is not None or args.clear:
+            raise CliError("tb slots takes no arguments; to change a resource: tb slots set <resource> ...")
+        if not config["resources"]:
+            print("No resources: board.json has no \"resources\" (the commands that are heavy on the machine).")
+            return 0
+        free = slots.free_memory_mb()
+        for name in sorted(config["resources"]):
+            count, floor, own = slots.limits(config["resources"][name], name, folder)
+            held = slots.holders(name, count, folder)
+            used = sum(1 for info in held if info is not None)
+            notes = ["this machine's value" if own else "board.json"]
+            if floor:
+                notes.append(f"starts with {floor} MB free or more")
+            print(f"{name}: {used}/{count} in use ({'; '.join(notes)})")
+            for number, info in enumerate(held, 1):
+                if info is not None:
+                    print(f"  slot {number}: {slots.describe_holder(info)}")
+        print(f"Free memory: {f'{free} MB' if free is not None else 'unknown on this system'}. "
+              f"Slots folder: {folder}")
+    except slots.SlotsError as exc:
+        raise CliError(str(exc)) from exc
+    return 0
+
+
+def cmd_runs(config: dict, args) -> int:
+    """
+    Print the recorded runs of this repository (newest first). With --head: exit 0 when the resource passed on
+    that revision with a clean tree (a reviewer then need not run it again), else exit 1.
+    """
+    if args.name:
+        _resource(config, args.name)
+    if args.head and not args.name:
+        raise CliError("--head needs the resource: tb runs <resource> --head <revision>")
+    project = backend(config).work_state(os.getcwd()).get("project")
+    runs = [r for r in slots.read_runs(slots.slots_dir())
+            if (args.all or project is None or r.get("project") == project)
+            and (not args.name or r.get("resource") == args.name)]
+    if args.head:
+        on_head = [r for r in runs if slots.head_matches(r.get("head"), args.head)]
+        good = [r for r in on_head if r.get("exit") == 0 and r.get("dirty") is False]
+        for run in reversed(on_head[-args.last:]):
+            print(slots.describe_run(run))
+        if good:
+            print(f"{args.name} passed on {args.head} with a clean tree.")
+            return 0
+        print(f"No run of {args.name} that passed on {args.head} with a clean tree is recorded on this machine.")
+        return 1
+    if not runs:
+        print("No runs recorded" + (f" for {args.name}" if args.name else "") + " on this machine.")
+        return 0
+    for run in reversed(runs[-args.last:]):
+        print(slots.describe_run(run))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="tb", description="Task board: list, check and change task files (AI/Tasks/README.md).")
@@ -1113,6 +1258,30 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-parent-check", action="store_true", help="keep running when the session (the parent "
                                                                   "processes) that started the watcher ends")
     p.set_defaults(func=cmd_watch)
+    p = sub.add_parser("run", help="run a heavy command in a slot of its resource (board.json resources); exit "
+                                   f"{slots.BUSY_EXIT} = busy, nothing was run, try again later")
+    p.add_argument("name", help="the resource, e.g. suite")
+    p.add_argument("--by", help="who runs it, for the slot's holder and the ledger, e.g. 'executor T012' "
+                                "(default: the name of the current folder)")
+    p.add_argument("command", nargs=argparse.REMAINDER,
+                   help="-- <command> to run instead of the resource's command in board.json")
+    p.set_defaults(func=cmd_run)
+    p = sub.add_parser("slots", help="the resources, who holds their slots and the free memory; 'set' writes "
+                                     "this machine's own values")
+    p.add_argument("action", nargs="?", choices=["set"])
+    p.add_argument("name", nargs="?", help="with set: the resource")
+    p.add_argument("--slots", type=int, help="with set: how many of its commands run at once on this machine")
+    p.add_argument("--min-free-mb", type=int, help="with set: the free memory a run needs to start (0 = none)")
+    p.add_argument("--clear", action="store_true", help="with set: back to the values of board.json")
+    p.set_defaults(func=cmd_slots)
+    p = sub.add_parser("runs", help="the recorded runs of tb run; with --head, exit 0 when the resource passed "
+                                    "on that revision with a clean tree")
+    p.add_argument("name", nargs="?", help="only this resource")
+    p.add_argument("--head", help="the revision (a commit hash or at least 7 of its first characters; an svn "
+                                  "revision number)")
+    p.add_argument("--last", type=int, default=10, help="how many runs to print (default 10)")
+    p.add_argument("--all", action="store_true", help="the runs of every repository on this machine")
+    p.set_defaults(func=cmd_runs)
     return parser
 
 
