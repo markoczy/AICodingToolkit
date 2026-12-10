@@ -32,14 +32,14 @@ the watcher use only the standard library; the web board needs Flask and markdow
 | `show ID [--full]` | state, header, owner (`- (Alex)` for `null`), the review field (`pr: PR #77` / `rev: r12`), open questions, last log lines, allowed next states |
 | `next-id [--source S]` | the id the next new task gets |
 | `next-plan "TITLE"` | the path for a new plan (`<plans_dir>/<YYMM>-<NN>-<Title>.md`) |
-| `new --title --type --priority [--problem/--problem-file] [--state 00/01] [--source] [--owner P]` | create a task; `--owner` a person from `people` (default `null`; the `default_owner` is stored as `null`); the header gets `pr: null` on a git board, `rev: null` on an svn board |
+| `new --title --type --priority [--problem/--problem-file] [--state 00/01] [--source] [--owner P] [--external-ticket K]` | create a task; `--external-ticket` the ticket of another system the task belongs to (its key or its web address; the header gets the line only then); `--owner` a person from `people` (default `null`; the `default_owner` is stored as `null`); the header gets `pr: null` on a git board, `rev: null` on an svn board |
 | `move ID STATE [--reason] [--branch] [--pr N \| --rev N] [--tokens] [--force]` | move with flow checks, Log line and the versioned move (`git mv` / `svn mv`); `--pr` on git boards, `--rev` on svn boards (the other flag is refused with a message naming the configured vcs) |
 | `log ID TEXT` | append a Log line |
 | `ask ID (--for ROLE \| --to PERSON) TEXT` | add an open question with the next number; `--to Robin` = `--for user` with the text prefixed `@Robin: ` |
 | `answer ID QN TEXT [--answered-by] [--via] [--no-decision] [--waiting]` | record an answer (+ Decisions line); anyone may answer any open question; `--answered-by` is a person or a role: required with strict ownership (without it the command stops, nothing is written), default `tb me`, else `user`, with open ownership |
 | `decide ID TEXT [--decided-by]` | record a decision; `--decided-by` as `--answered-by`; a decision starting `owner:` is refused (use `set owner=`) |
 | `me [NAME] [--board-commits on\|off]` | print (exit 1 when not set; a second line `board commits on` when opted in) or set the person working in this checkout and its opt-in for board commits (`local.json`; coordinator checkouts only, see Board commits) |
-| `set ID key=value ...` | title, type, priority, waiting_on, blocked_by, plan, branch, and the review field: `pr=77` or `pr=#77` on git boards, `rev=12` or `rev=r12` on svn boards (the other field is refused) |
+| `set ID key=value ...` | title, type, priority, waiting_on, blocked_by, plan, branch, the review field: `pr=77` or `pr=#77` on git boards, `rev=12` or `rev=r12` on svn boards (the other field is refused), and the optional `external_ticket=PROJ-123` (a ticket key or its web address, text without spaces; `=null` clears it; a file without the line gets it at the end of its header) |
 | `set ID owner=P [--decided-by G] [--force --reason R]` | set the owner (alone, not with other keys): header, Decisions line and Log in one write; G is a person, default `tb me`. Strict ownership: G must be the current owner, else refused; `--force --reason` overrides and records it; the line is `- <date>, G: owner: P (transferred from <old>)` (`; forced: R`). Open ownership: anyone may, also a third person; the line is `- <date>, G: owner: P (set by G, from <old>)`; `--force` is refused. Same owner: no change. `owner=null` or the `default_owner` stores `null` |
 | `migrate-owner [--dry-run]` | one-off format conversion: add `owner` after `priority` in every task file without it (the latest `owner:` Decisions line, else `null`; a `default_owner` name becomes `null`); no Log line, no `updated` change; idempotent; reports unknown names and header/decision mismatches |
 | `section ID NAME --text/--file` | rewrite Problem, Approach or Acceptance |
@@ -101,6 +101,7 @@ Plain JSON; keys starting with `_` are ignored (use them for comments). Paths ar
 | `default_owner` | none | the person a task's `owner: null` means (`"Alex"`); must be one of `people`. Without it `null` means unowned and the owner filters have no default person |
 | `host`, `port` | `127.0.0.1`, `5070` | web board address; `host` is loopback only (no authentication; `allowed_hosts` in `local.json` opens the board to the network, see there); `tb serve --port N` / `tb watch --port N` override the port |
 | `refresh_seconds` | `5` | how often the web board checks for file changes |
+| `ticket_url` | - | where a task's `external_ticket` key is found on the web, with `{ticket}` in place of the key: `"https://tracker.example/browse/{ticket}"` (http or https, the placeholder once). The task page then links the key, and `tb show` prints the address; without it a key is shown as text. A ticket that is itself a web address is linked as it is |
 | `resources` | `{}` | the commands that are heavy on the machine, run through `tb run <name>` (see Slots for heavy commands): `{"suite": {"slots": 1, "command": "python -m pytest -q", "min_free_mb": 3000}}`. `slots` (default `1`, 1 to 64): how many of its commands run at once on a machine; `command` (optional): what `tb run <name>` runs without a command of its own, through the shell; `min_free_mb` (default `0` = no floor): the free memory a run needs to start. Names are lowercase words |
 | `watch.quiet_seconds` | `120` | the watcher reports after this long without further input |
 | `watch.hold_seconds` | `0` | the watcher reports only when at least this long passed since the first input of the batch (a whole number of seconds; `0` = no hold); the hold starts when the first board line or waking INCOMING key is seen, so several answers over a slow conversation become one wake. `Wake now` overrides it; an update conflict or failure (exit 3) is never held |
@@ -215,9 +216,11 @@ board starts: stop a running board (or let it stop by its idle exit) after chang
 ## Web board
 
 `tb serve` (or `tb watch`, which starts it) -> http://127.0.0.1:5070/. One column per state (each scrolls on a
-wide window; stacked on a phone), filters (source, priority, owner, "Waiting on: me / everyone"), a keyword search (id,
-title, owner, text; a task number such as `123` or `T123` and Enter opens that task directly), the check's problems, and a page per task that follows the task when it moves. Cards of
-tasks with an owner show `owner <name>`; the task page shows the owner after its path (`owner Alex (default)`
+wide window; stacked on a phone), filters (type, priority, owner, "Waiting on: me / everyone", and the source on a
+board with several task folders), a keyword search (id,
+title, owner, external ticket, text; a task number such as `123` or `T123` and Enter opens that task directly), the check's problems, and a page per task that follows the task when it moves. Cards of
+tasks with an owner show `owner <name>`, cards of tasks with an `external_ticket` its key (of a web address the
+last part of its path); the task page links the ticket (`ticket_url`, or the ticket's own address). the task page shows the owner after its path (`owner Alex (default)`
 for `null`). The owner filter (with `people` only) uses the effective owner, so choosing the `default_owner`
 includes the `null` tasks. The "Waiting on" dropdown (`-`, `me`, `everyone`; the choice is kept per browser in localStorage) and the
 "waiting on you" badge: `me` is per person: with `people` configured and `tb me` set, a task waits on them when
@@ -243,7 +246,7 @@ own answer or note (Board commits); requests must address it by a loopback host 
 Plans open read-only at `/plan/<file>` (files in `plans_dir` only), rendered as CommonMark with tables
 (markdown-it-py; raw HTML is shown as text). A task's `plan:` field and every existing plan path in its text and
 questions (`AI/Plans/....md`) link there; inside a plan, links to other plans and to task files lead to the plan
-and to the task (by id). The header's "Light mode" / "Dark mode" button switches the theme (dark by default); the
+and to the task (by id). The header's sun/moon switch changes the theme (dark by default); the
 choice is kept per browser in localStorage. The colour tokens live in `static/base.css`, the project's theme
 file. Optional images in `brand/` next to `board.json` add the project's mark, favicon and background art: the
 board uses a file when it exists under one of the names in `brand/README.md` (`mark.svg`, `favicon.ico`,

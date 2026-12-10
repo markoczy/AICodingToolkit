@@ -17,8 +17,8 @@ from markupsafe import Markup, escape
 from ..commit import write_and_commit
 from ..config import board_id, host_allowed, schema_of
 from ..idle import Activity
-from ..model import (FILE_PATTERN, STATES, check_tasks, effective_owner, load_tasks, parse_task, task_ids,
-                     waits_on_person)
+from ..model import (FILE_PATTERN, STATES, check_tasks, effective_owner, is_ticket, load_tasks, parse_task,
+                     task_ids, ticket_label, ticket_link, waits_on_person)
 from ..store import (apply_edit, content_hash, find_task_files, find_task_id, main_branch_block,
                      task_file_path)
 from ..textedit import MAX_INPUT_LENGTH, EditError, ForbiddenError, add_note, answer_question
@@ -81,12 +81,13 @@ def _last_log_line(task: dict) -> str:
 
 
 def search_text(task: dict) -> str:
-    """What the board's keyword search matches a card against: id, file name, title, owner and the text of every
-    section, lowercased, each whitespace-separated word once (first occurrence order). A query word without
-    whitespace is a substring of the full text exactly when it is a substring of one of these words."""
+    """What the board's keyword search matches a card against: id, file name, title, owner, external ticket and
+    the text of every section, lowercased, each whitespace-separated word once (first occurrence order). A query
+    word without whitespace is a substring of the full text exactly when it is a substring of one of these
+    words."""
     header = task["header"]
     parts = [str(header.get("id") or ""), task["file"], str(header.get("title") or ""),
-             str(header.get("owner") or "")]
+             str(header.get("owner") or ""), str(header.get("external_ticket") or "")]
     parts += [f"{name} {text}" for name, text in task["sections"].items()]
     return " ".join(dict.fromkeys(" ".join(parts).lower().split()))
 
@@ -106,6 +107,7 @@ def _card(source: dict, task: dict) -> dict:
         "waiting_on": header.get("waiting_on"),
         "blocked_by": blocked if isinstance(blocked, list) else ([str(blocked)] if blocked else []),
         "updated": header.get("updated"),
+        "ticket": ticket_label(header["external_ticket"]) if is_ticket(header.get("external_ticket")) else None,
         "last_log": _last_log_line(task),
         "broken": bool(task["errors"]) or not header,
         "search": search_text(task),
@@ -333,6 +335,7 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
             max_length=MAX_INPUT_LENGTH, refresh_ms=refresh_ms, fingerprint=fingerprint(config["sources"]),
             task_id=FILE_PATTERN.match(file_name).group(1), owner=_owner_label(task["header"]),
             plan_url=repo_plan_url(task["header"]["plan"]) if isinstance(task["header"].get("plan"), str) else None,
+            ticket_url=ticket_link(task["header"].get("external_ticket"), config.get("ticket_url")),
             mode="task"), status
 
     def _owner_label(header: dict) -> str:
@@ -354,6 +357,10 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
     def board():
         selected_source = request.args.get("source", "")
         selected_priority = request.args.get("priority", "")
+        types = list(config.get("types") or [])
+        selected_type = request.args.get("type", "")
+        if selected_type not in types:
+            selected_type = ""
         selected_owner = request.args.get("owner", "")
         if selected_owner not in people:
             selected_owner = ""
@@ -373,6 +380,8 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
                 card["waiting_me"] = waits_on_me(task, me)
                 if selected_priority and card["priority"] != selected_priority:
                     continue
+                if selected_type and card["type"] != selected_type:
+                    continue
                 if selected_owner and effective_owner(task["header"], default_owner) != selected_owner:
                     continue
                 if selected_waiting == "me" and not card["waiting_me"]:
@@ -388,6 +397,7 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
         return render_template(
             "board.html", columns=columns, problems=problems, sources=config["sources"],
             selected_source=selected_source, selected_priority=selected_priority, selected_owner=selected_owner,
+            types=types, selected_type=selected_type,
             selected_waiting=selected_waiting, refresh_ms=refresh_ms, fingerprint=fingerprint(config["sources"]),
             mode="board")
 

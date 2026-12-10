@@ -29,7 +29,7 @@
   {% if header %}
   <table class="header">
     {% for key, value in header.items() %}
-    <tr><th>{{ key }}</th><td>{% if key == 'plan' and plan_url %}<a href="{{ plan_url }}">{{ value }}</a>{% elif value is none %}-{% elif value is sequence and value is not string %}{{ value|join(', ') or '-' }}{% else %}{{ value }}{% endif %}</td></tr>
+    <tr><th>{{ key }}</th><td>{% if key == 'plan' and plan_url %}<a href="{{ plan_url }}">{{ value }}</a>{% elif key == 'external_ticket' and ticket_url %}<a href="{{ ticket_url }}" target="_blank" rel="noopener noreferrer">{{ value }}</a>{% elif value is none %}-{% elif value is sequence and value is not string %}{{ value|join(', ') or '-' }}{% else %}{{ value }}{% endif %}</td></tr>
     {% endfor %}
   </table>
   {% endif %}

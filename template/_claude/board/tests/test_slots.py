@@ -83,6 +83,11 @@ def in_use(name: str, count: int = 1) -> int:
     return sum(1 for info in slots.holders(name, count, slots.slots_dir()) if info is not None)
 
 
+def held_by(name: str, who: str, count: int = 1) -> bool:
+    """A slot of the resource is taken and its holder's note is written (the lock comes first, the note after)."""
+    return any(info and info.get("by") == who for info in slots.holders(name, count, slots.slots_dir()))
+
+
 class TestConfig:
     def base(self, tmp_path, **keys):
         return {"sources": [{"name": "a", "root": str(tmp_path)}], **keys}
@@ -259,7 +264,7 @@ class TestRun:
     def test_busy_runs_nothing_and_names_the_holder(self, git_repo, capfd):
         holder = start_tb(git_repo, "run", "--by", "executor T003", "suite", "--", *SLEEP)
         try:
-            assert wait_until(lambda: in_use("suite") == 1)
+            assert wait_until(lambda: held_by("suite", "executor T003"))
             assert tb(git_repo, "run", "--by", "reviewer T002", "suite") == slots.BUSY_EXIT
             out = capfd.readouterr().out
             assert "BUSY: suite 1/1 in use, held by executor T003 (pid " in out and "Nothing was run" in out
@@ -351,7 +356,7 @@ class TestSlotsCommand:
         assert "suite: 0/1 in use (board.json)" in out and "Slots folder: " + slots.slots_dir() in out
         holder = start_tb(git_repo, "run", "--by", "executor T003", "suite", "--", *SLEEP)
         try:
-            assert wait_until(lambda: in_use("suite") == 1)
+            assert wait_until(lambda: held_by("suite", "executor T003"))
             assert tb(git_repo, "slots") == 0
             out = capfd.readouterr().out
             assert "suite: 1/1 in use" in out and "  slot 1: executor T003 (pid " in out

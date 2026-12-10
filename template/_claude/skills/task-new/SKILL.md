@@ -18,6 +18,8 @@ from the files you have).
    - `--state`: `00-Conception` (default: only the problem is known) or `01-Refinement` (you are about to work
      out the solution).
    - `--title`: short and specific, what is wrong or wanted (not how). Quoting is handled for you.
+   - `--external-ticket <key or address>` when the user or the report names the ticket of another system
+     (Jira, an issue tracker) the task belongs to; never invent one.
 {{#if multiuser}}
    - `--owner <person>` when the task belongs to another dev (default: the user).
 {{/if}}

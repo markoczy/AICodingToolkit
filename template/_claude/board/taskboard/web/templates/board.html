@@ -1,11 +1,22 @@
 {% extends "base.html" %}
 {% block nav %}
 <form class="filters tb-nav" method="get" action="{{ url_for('board') }}">
+  {# A board with one task folder has nothing to choose here. #}
+  {% if sources|length > 1 %}
   <label class="tb-field">Source
     <select name="source">
       <option value="">all</option>
       {% for s in sources %}
       <option value="{{ s.name }}" {% if s.name == selected_source %}selected{% endif %}>{{ s.name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <label class="tb-field">Type
+    <select name="type">
+      <option value="">all</option>
+      {% for t in types %}
+      <option value="{{ t }}" {% if t == selected_type %}selected{% endif %}>{{ t }}</option>
       {% endfor %}
     </select>
   </label>
@@ -69,6 +80,7 @@
         {% if c.type %}<span>{{ c.type }}</span>{% endif %}
         {% if c.priority %}<span>{{ c.priority }}</span>{% endif %}
         {% if c.owner %}<span>owner {{ c.owner }}</span>{% endif %}
+        {% if c.ticket %}<span>{{ c.ticket }}</span>{% endif %}
         {% if sources|length > 1 %}<span>{{ c.source }}</span>{% endif %}
         {% if c.waiting_on and not c.waiting_me %}<span>waiting on {{ c.waiting_on }}</span>{% endif %}
         {% if c.blocked_by %}<span>blocked by {{ c.blocked_by|join(', ') }}</span>{% endif %}

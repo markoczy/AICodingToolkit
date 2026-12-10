@@ -9,7 +9,7 @@ import shutil
 import pytest
 
 from taskboard.model import (REQUIRED_FIELDS, STATES, check_tasks, effective_owner, filter_board, format_board,
-                             load_tasks, required_fields, waits_on_person)
+                             is_ticket, load_tasks, required_fields, ticket_label, ticket_link, waits_on_person)
 from taskboard.textedit import migrate_owner
 
 SECTIONS = ("\n## Problem\nP\n\n## Approach\n\n## Acceptance\n\n## Questions\n{questions}\n\n## Decisions\n\n"
@@ -518,3 +518,70 @@ class TestReviewField:
         assert "  T001   high   A task  [PR #77]" in format_board(board)
         assert "  T002   high   B  [r12]" in format_board(board, review_field="rev")
         assert "[PR #77]" not in format_board(board, review_field="rev")
+
+
+class TestExternalTicket:
+    def check(self, tasks_dir, **overrides):
+        write(tasks_dir, "02-Ready", "T001-a.md", task_text(**overrides))
+        return check_tasks(load_tasks(str(tasks_dir)))
+
+    @pytest.mark.parametrize("value", ["PROJ-123", "null", '"4711"', "https://tracker.example/browse/PROJ-123",
+                                       "https://tracker.example/issues/5#note-2"])
+    def test_a_task_may_carry_one_and_need_not(self, tasks_dir, value):
+        assert self.check(tasks_dir) == []
+        assert self.check(tasks_dir, external_ticket=value) == []
+
+    def test_the_value_is_read_as_written(self, tasks_dir):
+        write(tasks_dir, "02-Ready", "T001-a.md", task_text(external_ticket="https://tracker.example/i/5#note-2"))
+        write(tasks_dir, "02-Ready", "T002-b.md", task_text("T002", external_ticket='"4711"'))
+        first, second = load_tasks(str(tasks_dir))["tasks"]
+        assert first["header"]["external_ticket"] == "https://tracker.example/i/5#note-2"
+        assert second["header"]["external_ticket"] == "4711"
+
+    @pytest.mark.parametrize("value, shown", [
+        ("4711", "4711"), ("PROJ 123", "'PROJ 123'"), ("[A-1, A-2]", "['A-1', 'A-2']"), ("A" * 201, None),
+    ])
+    def test_invalid_values(self, tasks_dir, value, shown):
+        problems = self.check(tasks_dir, external_ticket=value)
+        assert len(problems) == 1
+        assert problems[0].startswith("02-Ready/T001-a.md: external_ticket must be null or text without spaces")
+        assert shown is None or problems[0].endswith(f"got {shown}")
+
+    def test_other_unknown_fields_are_still_reported(self, tasks_dir):
+        assert self.check(tasks_dir, external_ticket="PROJ-1", ticket="PROJ-1") == [
+            "02-Ready/T001-a.md: unknown header field(s) ticket"]
+
+    @pytest.mark.parametrize("value, valid", [
+        ("PROJ-123", True), ("https://tracker.example/browse/PROJ-123", True), ("", False), ("a b", False),
+        ("a\tb", False), (None, False), (4711, False), (["A-1"], False), ("A" * 200, True), ("A" * 201, False),
+    ])
+    def test_is_ticket(self, value, valid):
+        assert is_ticket(value) is valid
+
+    @pytest.mark.parametrize("ticket, label", [
+        ("PROJ-123", "PROJ-123"),
+        ("https://tracker.example/browse/PROJ-123", "PROJ-123"),
+        ("https://tracker.example/browse/PROJ-123/", "PROJ-123"),
+        ("HTTPS://tracker.example/issues/5?focus=1#note-2", "5"),
+        ("https://tracker.example", "tracker.example"),
+        ("ftp://tracker.example/PROJ-123", "ftp://tracker.example/PROJ-123"),
+    ])
+    def test_label(self, ticket, label):
+        assert ticket_label(ticket) == label
+
+    def test_link(self):
+        template = "https://tracker.example/browse/{ticket}"
+        assert ticket_link("PROJ-123", template) == "https://tracker.example/browse/PROJ-123"
+        assert ticket_link("PROJ-123") is None
+        # A web address is its own link, with or without a template.
+        assert ticket_link("https://other.example/i/5", template) == "https://other.example/i/5"
+        assert ticket_link("http://other.example/i/5") == "http://other.example/i/5"
+        assert ticket_link(None, template) is None and ticket_link("a b", template) is None
+
+    @pytest.mark.parametrize("ticket", ["javascript:alert(1)", "data:text/html,x", "//evil.example/x",
+                                        "../../admin?x=1&y=2", "ftp://tracker.example/x"])
+    def test_only_http_addresses_are_linked_and_a_key_cannot_leave_the_template(self, ticket):
+        assert ticket_link(ticket) is None
+        link = ticket_link(ticket, "https://tracker.example/browse/{ticket}")
+        assert link.startswith("https://tracker.example/browse/")
+        assert not set(link[len("https://tracker.example/browse/"):]) & set("/:?#&")

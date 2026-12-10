@@ -13,6 +13,7 @@ import os
 import re
 from datetime import date
 from typing import Any
+from urllib.parse import quote
 
 STATES = [
     "00-Conception",
@@ -39,6 +40,15 @@ REVIEW_LABELS = {"pr": "PR #", "rev": "r"}
 def required_fields(review_field: str = DEFAULT_REVIEW_FIELD) -> list[str]:
     """The header fields of a task file for a review field (`pr` or `rev`)."""
     return BASE_FIELDS + [review_field]
+
+
+# Header fields a task file may have and need not: a file without them is valid, so adding one migrates nothing.
+# `external_ticket` points at the ticket of another system (Jira, an issue tracker): its key or its web address.
+OPTIONAL_FIELDS = ["external_ticket"]
+MAX_TICKET_LENGTH = 200
+WEB_ADDRESS = re.compile(r"https?://[^\s/?#]+[^\s]*", re.IGNORECASE)
+# What board.json's `ticket_url` holds in place of the ticket key.
+TICKET_PLACEHOLDER = "{ticket}"
 REQUIRED_SECTIONS = ["Problem", "Approach", "Acceptance", "Questions", "Decisions", "Log"]
 PRIORITIES = ["high", "medium", "low"]
 DEFAULT_TYPES = ["bug", "feature", "refactor", "docs", "research", "ops"]
@@ -55,6 +65,32 @@ QUESTION = re.compile(
 OWNER_DECISION = re.compile(r"^- \d{4}-\d{2}-\d{2}, [\w-]+: owner: ([\w-]+)(?=$|\s)")
 # A question for the user addressed to one person: `@<name>: ...`.
 ADDRESSED = re.compile(r"^@([\w-]+):")
+
+
+def is_ticket(value: Any) -> bool:
+    """A value of `external_ticket`: text without whitespace, e.g. `PROJ-123` or the ticket's http(s) address."""
+    return isinstance(value, str) and 0 < len(value) <= MAX_TICKET_LENGTH and not re.search(r"\s", value)
+
+
+def ticket_label(ticket: str) -> str:
+    """How a ticket shows where space is short: a key as it is, of a web address its last path segment
+    (`https://tracker.example/browse/PROJ-123` -> `PROJ-123`; the host when it has no path)."""
+    if not WEB_ADDRESS.fullmatch(ticket):
+        return ticket
+    rest = re.split(r"[?#]", ticket.split("://", 1)[1], maxsplit=1)[0]
+    return [part for part in rest.split("/") if part][-1]
+
+
+def ticket_link(ticket: Any, template: str | None = None) -> str | None:
+    """The web address of a ticket: the ticket itself when it is an http(s) address, else template (board.json
+    `ticket_url`) with `{ticket}` replaced by the key, else None. Nothing but http(s) is ever linked."""
+    if not is_ticket(ticket):
+        return None
+    if WEB_ADDRESS.fullmatch(ticket):
+        return ticket
+    if template:
+        return template.replace(TICKET_PLACEHOLDER, quote(ticket, safe=""))
+    return None
 
 
 def default_schema() -> dict:
@@ -327,7 +363,7 @@ def check_tasks(board: dict, repo_root: str | None = None, schema: dict | None =
         missing = [f for f in fields if f not in header]
         if missing:
             flag(task, "missing-field", f"{where}: missing header field(s) {', '.join(missing)}", *missing)
-        unknown = [f for f in header if f not in fields]
+        unknown = [f for f in header if f not in fields and f not in OPTIONAL_FIELDS]
         if unknown:
             flag(task, "unknown-field", f"{where}: unknown header field(s) {', '.join(unknown)}", *unknown)
         task_id = header.get("id")
@@ -387,6 +423,11 @@ def check_tasks(board: dict, repo_root: str | None = None, schema: dict | None =
         for field in ("plan", "branch"):
             if header.get(field) is not None and not isinstance(header[field], str):
                 flag(task, "field-type", f"{where}: {field} must be null or text", field)
+        ticket = header.get("external_ticket")
+        if ticket is not None and not is_ticket(ticket):
+            flag(task, "invalid-ticket", f"{where}: external_ticket must be null or text without spaces (a ticket "
+                 f"key or its web address, at most {MAX_TICKET_LENGTH} characters; a number in quotes), "
+                 f"got {ticket!r}")
         plan = header.get("plan")
         if isinstance(plan, str) and repo_root is not None \
                 and not os.path.isfile(os.path.join(repo_root, plan)):

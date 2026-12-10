@@ -6,7 +6,7 @@
 // the page retries only after a pause instead of on every poll. The keyword search filters the cards in place:
 // every word of the query must occur (case-insensitive) in a card's data-search text, which the server builds
 // from the task's id, title and sections; Enter on a task number (123 or T123) opens that task, wherever it is and
-// whatever the filters show. The plan view has nothing to refresh. The header's toggle switches
+// whatever the filters show. The plan view has nothing to refresh. The header's sun/moon switch changes
 // between the dark and the light theme and keeps the choice in localStorage (base.html applies it on load).
 (function () {
   var body = document.body;
@@ -291,9 +291,11 @@
 
   var THEME_KEY = "taskBoardTheme";
   var themeToggle = document.getElementById("theme-toggle");
+  // The switch is "on" in the dark theme; board.css draws it from aria-checked.
   function showTheme() {
     var light = document.documentElement.dataset.theme === "light";
-    themeToggle.textContent = light ? "Dark mode" : "Light mode";
+    themeToggle.setAttribute("aria-checked", light ? "false" : "true");
+    themeToggle.title = light ? "Switch to the dark theme" : "Switch to the light theme";
   }
   if (themeToggle) {
     showTheme();

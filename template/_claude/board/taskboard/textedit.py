@@ -8,7 +8,7 @@ web board (the user's answers and notes).
 
 import re
 
-from .model import QUESTION, effective_owner, latest_owner_decision, parse_task
+from .model import OPTIONAL_FIELDS, QUESTION, effective_owner, latest_owner_decision, parse_task
 
 MAX_INPUT_LENGTH = 2000
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
@@ -276,11 +276,18 @@ def add_decision(text: str, by: str, decision: str, today: str, actor: str) -> s
 
 
 def set_fields(text: str, values: dict, today: str, actor: str, log: bool = True) -> str:
-    """Set header fields (values already parsed: None, int, list or text) and log which ones changed."""
+    """Set header fields (values already parsed: None, int, list or text) and log which ones changed. An
+    optional field (model.OPTIONAL_FIELDS) the file does not have yet gets its line at the end of the header;
+    setting it to null there changes nothing."""
     doc = Lines(text)
     changed = []
     for key, value in values.items():
         new = yaml_value(value)
+        if key in OPTIONAL_FIELDS and _header_index(doc.lines, key) is None:
+            if value is not None:
+                doc.insert(_header_end(doc.lines), f"{key}: {new}")
+                changed.append(f"{key} = {new}")
+            continue
         old = (get_header_raw(doc.lines, key) or "")
         if old.split(" #")[0].strip() != new:
             set_header(doc.lines, key, new)
@@ -361,8 +368,9 @@ def migrate_owner(text: str, default_owner: str | None) -> tuple[str, str | None
 
 def new_task_text(task_id: str, title: str, task_type: str, priority: str, today: str, state: str,
                   actor: str, problem: str = "", waiting_on: str | None = None, newline: str = "\n",
-                  owner: str | None = None, review_field: str = "pr") -> str:
-    """The text of a new task file; review_field is the header field of the code review (`pr` or `rev`)."""
+                  owner: str | None = None, review_field: str = "pr", external_ticket: str | None = None) -> str:
+    """The text of a new task file; review_field is the header field of the code review (`pr` or `rev`). The
+    optional `external_ticket` line is written only when a ticket is given."""
     lines = [
         "---",
         f"id: {task_id}",
@@ -377,6 +385,7 @@ def new_task_text(task_id: str, title: str, task_type: str, priority: str, today
         "plan: null",
         "branch: null",
         f"{review_field}: null",
+        *([f"external_ticket: {yaml_value(external_ticket)}"] if external_ticket else []),
         "---",
         "",
         "## Problem",

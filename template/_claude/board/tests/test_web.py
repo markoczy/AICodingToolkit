@@ -406,12 +406,22 @@ class TestConfig:
         assert (config["host"], config["port"], config["refresh_seconds"]) == ("127.0.0.1", 5070, 5)
         assert config["sources"][0]["root_path"] == str(root)
 
+    def test_ticket_url_is_optional(self, root):
+        assert validate_board_config(config_dict(root))["ticket_url"] is None
+        config = validate_board_config(config_dict(root, ticket_url="https://tracker.example/browse/{ticket}"))
+        assert config["ticket_url"] == "https://tracker.example/browse/{ticket}"
+
     def test_editable_defaults_to_false(self, root):
         config = validate_board_config({"sources": [{"name": "a", "root": str(root)}]})
         assert config["sources"][0]["editable"] is False
 
     @pytest.mark.parametrize("change, message", [
         ({"colour": "red"}, "Unknown config key"),
+        ({"ticket_url": "tracker.example/{ticket}"}, "ticket_url"),
+        ({"ticket_url": "https://tracker.example/browse/"}, "ticket_url"),
+        ({"ticket_url": "https://tracker.example/{ticket}/{ticket}"}, "ticket_url"),
+        ({"ticket_url": "javascript:alert('{ticket}')"}, "ticket_url"),
+        ({"ticket_url": ["https://tracker.example/{ticket}"]}, "ticket_url"),
         ({"host": "0.0.0.0"}, "loopback"),
         ({"host": "example.com"}, "loopback"),
         ({"port": 0}, "port"),
@@ -1120,6 +1130,39 @@ class TestOwnerOnTheBoard:
                                                                                 "T005"}
         assert '<option value="Robin" selected>' in client.get("/?owner=Robin").get_data(as_text=True)
 
+    def test_the_source_filter_shows_only_with_several_sources(self, client, root, monkeypatch):
+        html = client.get("/").get_data(as_text=True)
+        assert '<select name="source">' in html and '<option value="private" >private</option>' in html
+        single = owner_app(root, monkeypatch)
+        assert 'name="source"' not in single.get("/").get_data(as_text=True)
+        # The address still works there: one source is all of them.
+        assert set(cards(single.get("/?source=public").get_data(as_text=True))) == {"T001", "T002"}
+
+    def test_type_filter(self, root, monkeypatch):
+        (root / "02-Ready" / "T003-feature.md").write_bytes(
+            TASK.replace("T001", "T003").replace("type: bug", "type: feature").replace(
+                "waiting_on: user", "waiting_on: null").replace("- **Q2** (open, for user): Which one?\n", "").encode())
+        client = owner_app(root, monkeypatch)
+        html = client.get("/").get_data(as_text=True)
+        select = html[html.index('<select name="type">'):]
+        select = select[:select.index("</select>")]
+        assert re.findall(r'<option value="([^"]*)"', select) == ["", "bug", "feature", "refactor", "docs",
+                                                                  "research", "ops"]
+        assert set(cards(html)) == {"T001", "T002", "T003"}
+        html = client.get("/?type=feature").get_data(as_text=True)
+        assert set(cards(html)) == {"T003"} and '<option value="feature" selected>' in html
+        assert set(cards(client.get("/?type=bug&priority=high").get_data(as_text=True))) == {"T001", "T002"}
+        assert set(cards(client.get("/?type=docs").get_data(as_text=True))) == set()
+        # A type the board does not have is no filter.
+        html = client.get("/?type=chore").get_data(as_text=True)
+        assert set(cards(html)) == {"T001", "T002", "T003"} and " selected>" not in html.split('name="type"')[1].split("</select>")[0]
+
+    def test_the_type_filter_lists_the_boards_own_types(self, root):
+        config = validate_board_config(config_dict(root, types=["bug", "chore"]))
+        html = LocalClient(create_app(config).test_client()).get("/").get_data(as_text=True)
+        select = html[html.index('<select name="type">'):]
+        assert re.findall(r'<option value="([^"]*)"', select[:select.index("</select>")]) == ["", "bug", "chore"]
+
     def test_no_owner_filter_without_people(self, client):
         assert 'name="owner"' not in client.get("/").get_data(as_text=True)
 
@@ -1429,6 +1472,18 @@ class TestTheme:
             assert 'id="theme-toggle"' in html, url
             assert html.index("taskBoardTheme") < html.index('href="/static/base.css"'), url
 
+    def test_the_toggle_is_a_sun_and_moon_switch_with_a_name(self, plan_client):
+        html = plan_client.get("/").get_data(as_text=True)
+        button = html[html.index('<button type="button" id="theme-toggle"'):]
+        button = button[:button.index("</button>")]
+        assert 'role="switch"' in button and 'aria-checked="true"' in button and 'aria-label="Dark theme"' in button
+        assert "theme-sun" in button and "theme-moon" in button and " hidden>" in button
+        # Icons only: the name is the label, and the script must not replace the icons by text.
+        assert re.sub(r"<[^>]+>", "", button).strip() == ""
+        with open(os.path.join(BOARD_WEB_DIR, "static", "board.js"), encoding="utf-8") as f:
+            script = f.read()
+        assert "themeToggle.textContent" not in script and 'setAttribute("aria-checked"' in script
+
     def test_base_css_has_a_light_token_block(self):
         base = os.path.join(BOARD_WEB_DIR, "static", "base.css")
         if not os.path.exists(base):
@@ -1524,3 +1579,59 @@ class TestBrandFolder:
         assert "<style>" not in html and "tb-art" not in html and 'rel="icon"' not in html
         assert 'class="tb-brand"' in html and "tb-brand-mark" not in html
         assert client.get("/brand/mark.svg").status_code == 404
+
+
+class TestExternalTicketOnTheBoard:
+    TEMPLATE = "https://tracker.example/browse/{ticket}"
+
+    def board(self, root, ticket, **config):
+        text = TASK.replace("pr: null\n", f"pr: null\nexternal_ticket: {ticket}\n")
+        (root / "01-Refinement" / "T001-a-task.md").write_bytes(text.encode())
+        return LocalClient(create_app(validate_board_config(config_dict(root, **config))).test_client())
+
+    def ticket_cell(self, html: str) -> str:
+        return re.search(r"<tr><th>external_ticket</th><td>(.*?)</td></tr>", html).group(1)
+
+    def test_the_card_shows_the_key_and_the_search_finds_it(self, root):
+        html = self.board(root, "PROJ-123").get("/").get_data(as_text=True)
+        by_id = cards(html)
+        assert "<span>PROJ-123</span>" in by_id["T001"] and "PROJ-123" not in by_id["T002"]
+        texts = card_search_texts(html)
+        assert "proj-123" in texts["T001"].split() and "proj-123" not in texts["T002"].split()
+
+    def test_the_card_shows_the_key_of_an_address(self, root):
+        html = self.board(root, "https://tracker.example/browse/PROJ-123").get("/").get_data(as_text=True)
+        assert "<span>PROJ-123</span>" in cards(html)["T001"]
+
+    def test_a_task_without_a_ticket_has_no_row_and_no_label(self, client):
+        assert "external_ticket" not in client.get(TASK_URL).get_data(as_text=True)
+
+    def test_the_task_page_links_a_key_through_the_boards_address(self, root):
+        html = self.board(root, "PROJ-123", ticket_url=self.TEMPLATE).get(TASK_URL).get_data(as_text=True)
+        assert self.ticket_cell(html) == ('<a href="https://tracker.example/browse/PROJ-123" target="_blank" '
+                                          'rel="noopener noreferrer">PROJ-123</a>')
+
+    def test_a_key_without_an_address_is_text(self, root):
+        assert self.ticket_cell(self.board(root, "PROJ-123").get(TASK_URL).get_data(as_text=True)) == "PROJ-123"
+        assert self.ticket_cell(self.board(root, "null").get(TASK_URL).get_data(as_text=True)) == "-"
+
+    def test_an_address_is_its_own_link(self, root):
+        html = self.board(root, "https://other.example/i/5").get(TASK_URL).get_data(as_text=True)
+        assert self.ticket_cell(html).startswith('<a href="https://other.example/i/5" target="_blank"')
+
+    @pytest.mark.parametrize("ticket", ["javascript:alert(1)", '"<script>alert(1)</script>"'])
+    def test_nothing_but_an_http_address_becomes_a_link(self, root, ticket):
+        html = self.board(root, ticket).get(TASK_URL).get_data(as_text=True)
+        assert "<a " not in self.ticket_cell(html) and "<script>alert" not in html
+        html = self.board(root, ticket, ticket_url=self.TEMPLATE).get(TASK_URL).get_data(as_text=True)
+        assert self.ticket_cell(html).startswith('<a href="https://tracker.example/browse/')
+        assert "<script>alert" not in html and 'href="javascript:' not in html
+
+    def test_a_malformed_ticket_is_a_problem_not_an_error(self, root):
+        client = self.board(root, "PROJ 123", ticket_url=self.TEMPLATE)
+        board = client.get("/")
+        assert board.status_code == 200 and "external_ticket must be null or text without spaces" in \
+            board.get_data(as_text=True)
+        assert "<span>PROJ 123</span>" not in board.get_data(as_text=True)
+        page = client.get(TASK_URL)
+        assert page.status_code == 200 and self.ticket_cell(page.get_data(as_text=True)) == "PROJ 123"

@@ -7,6 +7,43 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.8.0 - 2026-12-09
+
+Four small changes to the task board.
+
+- **External tickets.** A task may carry the optional header field `external_ticket`: the ticket of another
+  system it belongs to (Jira, an issue tracker), as its key (`PROJ-123`) or its web address. `tb new
+  --external-ticket <ticket>` and `tb set <id> external_ticket=<ticket>` write it (`=null` clears it), `tb show`
+  prints it, the web board shows the key on the card, finds the task by it in the search and links it on the
+  task page. A key becomes a link when `board.json` has the new key `ticket_url`, e.g.
+  `"https://tracker.example/browse/{ticket}"`; a ticket that is a web address is its own link. Existing task
+  files stay valid as they are: a file gets the line only when a ticket is set.
+- **Type filter.** The web board's header has a "Type" dropdown with the board's `types`.
+- **Source filter only where it filters.** The "Source" dropdown shows on a board with several task folders
+  (`sources` in `board.json` or in a checkout's `local.json`) and no longer on a board with one.
+- **Sun/moon switch.** The "Light mode" / "Dark mode" button is a switch with a sun and a moon. The stored
+  choice and the dark default are unchanged.
+
+**For the agents**
+
+- Supervisor and coordinators: when the user or a report names the ticket of another system for a task, record
+  it (`tb new ... --external-ticket <ticket>`, `tb set <id> external_ticket=<ticket>`); never invent one. The
+  field is a pointer for people: nothing reads or changes the other system because of it
+  (`AI/Tasks/README.md`).
+- Nothing else changes for agents.
+
+**Upgrade steps**
+
+- Optional, with the user: add `"ticket_url": "<address with {ticket}>"` to `.claude/board/board.json` when the
+  project's tickets live in one system, so that keys become links.
+- Restart a running web board (`tb serve`, or the watcher that started it) to get the new header.
+- Update every checkout of the project (coordinators, experts) before the first task gets a ticket: a board
+  tool older than 1.8.0 reports `external_ticket` as an unknown header field.
+
+**Settings**
+
+- None in the answers. `ticket_url` in `board.json`, default: absent (keys are shown as text).
+
 ## 1.7.0 - 2026-12-09
 
 Slots for heavy commands. Several agents work on one machine at once, and what overloads it is not their number

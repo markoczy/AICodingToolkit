@@ -87,6 +87,15 @@ class TestNew:
         assert "commit: tasks: T001 created (Fix: the thing)" in out
         assert check(repo) == []
 
+    def test_a_new_task_can_name_its_external_ticket(self, repo):
+        assert tb(repo, "new", "--title", "Plain", "--type", "bug", "--priority", "low") == 0
+        assert "external_ticket" not in task_file(repo).read_text(encoding="utf-8")
+        assert tb(repo, "new", "--title", "Linked", "--type", "bug", "--priority", "low",
+                  "--external-ticket", "PROJ-123") == 0
+        assert "\npr: null\nexternal_ticket: PROJ-123\n---\n" in task_file(repo, "T002").read_text(encoding="utf-8")
+        assert task(repo, "T002")["header"]["external_ticket"] == "PROJ-123"
+        assert check(repo) == []
+
     def test_numbers_are_never_reused(self, repo):
         (repo / "AI" / "Tasks" / "08-Dropped" / "T041-old.md").write_text("x", encoding="utf-8")
         assert tb(repo, "new", "--title", "Next", "--type", "docs", "--priority", "low") == 0
@@ -731,6 +740,38 @@ class TestSetAndSection:
         assert tb(repo, "set", "T001", pair) == 1
         assert task_file(repo).read_bytes() == before
 
+    def test_external_ticket_is_added_changed_and_cleared(self, repo, capsys):
+        tb(repo, "new", "--title", "x", "--type", "bug", "--priority", "low")
+        before = task_file(repo).read_text(encoding="utf-8")
+        assert "external_ticket" not in before
+        # Clearing a ticket the file never had changes nothing.
+        assert tb(repo, "set", "T001", "external_ticket=null") == 0
+        assert task_file(repo).read_text(encoding="utf-8") == before
+        assert tb(repo, "set", "T001", "external_ticket=PROJ-123") == 0
+        text = task_file(repo).read_text(encoding="utf-8")
+        assert "\npr: null\nexternal_ticket: PROJ-123\n---\n" in text
+        assert log(repo)[-1] == f"- {TODAY} supervisor: set external_ticket = PROJ-123."
+        assert tb(repo, "set", "T001", "external_ticket=4711", "priority=high") == 0
+        h = task(repo)["header"]
+        assert (h["external_ticket"], h["priority"]) == ("4711", "high")
+        assert tb(repo, "set", "T001", "external_ticket=https://tracker.example/browse/PROJ-9") == 0
+        assert task(repo)["header"]["external_ticket"] == "https://tracker.example/browse/PROJ-9"
+        assert tb(repo, "set", "T001", "external_ticket=null") == 0
+        assert task(repo)["header"]["external_ticket"] is None
+        assert log(repo)[-1] == f"- {TODAY} supervisor: set external_ticket = null."
+        assert check(repo) == []
+
+    @pytest.mark.parametrize("value", ["PROJ 123", "A" * 201])
+    def test_external_ticket_refuses_what_is_not_a_key_or_an_address(self, repo, value, capsys):
+        tb(repo, "new", "--title", "x", "--type", "bug", "--priority", "low")
+        before = task_file(repo).read_bytes()
+        assert tb(repo, "set", "T001", f"external_ticket={value}") == 1
+        assert "external_ticket is a ticket key or its web address" in capsys.readouterr().err
+        assert task_file(repo).read_bytes() == before
+        assert tb(repo, "new", "--title", "y", "--type", "bug", "--priority", "low",
+                  "--external-ticket", value) == 1
+        assert list((repo / "AI" / "Tasks").glob("*/T002-*.md")) == []
+
     def test_section_rewrite_keeps_the_rest(self, repo):
         tb(repo, "new", "--title", "x", "--type", "bug", "--priority", "low", "--problem", "old")
         assert tb(repo, "section", "T001", "problem", "--text", "new\n\n- with a list") == 0
@@ -1093,6 +1134,23 @@ class TestReadCommands:
         (repo / "AI" / "Plans" / f"{stamp}-03-Old.md").write_text("x", encoding="utf-8")
         assert tb(repo, "next-plan", "board watcher, v2") == 0
         assert capsys.readouterr().out.strip() == f"AI/Plans/{stamp}-04-Board-Watcher-V2.md"
+
+    def test_show_names_the_external_ticket_and_its_address(self, repo, capsys):
+        tb(repo, "new", "--title", "x", "--type", "bug", "--priority", "low")
+        capsys.readouterr()
+        assert tb(repo, "show", "T001") == 0
+        assert "external_ticket" not in capsys.readouterr().out
+        tb(repo, "set", "T001", "external_ticket=PROJ-123")
+        capsys.readouterr()
+        assert tb(repo, "show", "T001") == 0
+        assert "\nexternal_ticket: PROJ-123\n" in capsys.readouterr().out
+        configure(repo, ticket_url="https://tracker.example/browse/{ticket}")
+        assert tb(repo, "show", "T001") == 0
+        assert "\nexternal_ticket: PROJ-123   https://tracker.example/browse/PROJ-123\n" in capsys.readouterr().out
+        tb(repo, "set", "T001", "external_ticket=https://other.example/i/5")
+        capsys.readouterr()
+        assert tb(repo, "show", "T001") == 0
+        assert "\nexternal_ticket: https://other.example/i/5\n" in capsys.readouterr().out
 
     def test_check_fails_on_a_broken_file(self, repo):
         (repo / "AI" / "Tasks" / "02-Ready" / "T001-x.md").write_text("no header", encoding="utf-8")

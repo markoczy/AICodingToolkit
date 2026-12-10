@@ -12,7 +12,7 @@ import json
 import os
 import re
 
-from .model import DEFAULT_ROLES, DEFAULT_TYPES
+from .model import DEFAULT_ROLES, DEFAULT_TYPES, TICKET_PLACEHOLDER, WEB_ADDRESS
 from .workflow import ALLOWED, DEFAULT_TYPE_RULES, TYPE_RULE_KEYS, resolve_state
 
 BOARD_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -20,7 +20,7 @@ DEFAULT_CONFIG = os.path.join(BOARD_DIR, "board.json")
 
 CONFIG_KEYS = {"title", "repo_root", "vcs", "main_branch", "ownership", "plans_dir", "types", "roles", "host",
                "port", "refresh_seconds", "watch", "sources", "people", "default_owner", "handover", "type_rules",
-               "reload", "resources"}
+               "reload", "resources", "ticket_url"}
 SOURCE_KEYS = {"name", "root", "prefix", "editable"}
 WATCH_KEYS = {"quiet_seconds", "poll_seconds", "update_seconds", "update_paths", "update_when_dirty",
               "board_idle_minutes", "hold_seconds"}
@@ -388,6 +388,17 @@ def local_path_of(config: dict) -> str:
     return os.path.join(os.path.dirname(config.get("config_path") or DEFAULT_CONFIG), LOCAL_FILE)
 
 
+def _ticket_url(value) -> str | None:
+    """`ticket_url`: where a task's `external_ticket` key is found on the web, e.g.
+    `https://tracker.example/browse/{ticket}`; None when not set (a key is then shown as text)."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not WEB_ADDRESS.fullmatch(value) or value.count(TICKET_PLACEHOLDER) != 1:
+        raise BoardConfigError(f"ticket_url must be an http(s) address that holds {TICKET_PLACEHOLDER} once, "
+                               f"e.g. https://tracker.example/browse/{TICKET_PLACEHOLDER}, got {value!r}")
+    return value
+
+
 def validate_board_config(config: dict, base_dir: str = BOARD_DIR) -> dict:
     """
     The validated config with defaults filled in, plus "repo_root_path" (absolute); each source gets
@@ -449,6 +460,7 @@ def validate_board_config(config: dict, base_dir: str = BOARD_DIR) -> dict:
 
     result["handover"] = _handover(config.get("handover"), result["repo_root_path"])
     result["resources"] = _resources(config.get("resources"))
+    result["ticket_url"] = _ticket_url(config.get("ticket_url"))
     _check_reload_budget(config.get("reload"))
 
     sources = config.get("sources")

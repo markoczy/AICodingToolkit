@@ -126,6 +126,11 @@ Rules (checked by `tb check`):
   `tb decide "owner: ..."` is refused.
 {{/if}}
 - Decisions say who decided (a person or a role) and when.
+- `external_ticket` is the one optional header field: the ticket of another system the task belongs to (Jira,
+  an issue tracker), as its key (`PROJ-123`) or its web address, text without spaces. A task has the line only
+  when someone named a ticket: `tb new ... --external-ticket PROJ-123` or `tb set <id> external_ticket=PROJ-123`
+  (`=null` clears it). It is a pointer for people: the board shows and links it, and nothing reads or changes
+  the other system because of it.
 - The header is a small YAML subset: one `key: value` per line, `null`, `[]`/`[T012, T013]` lists and `#`
   comments. The title is in double quotes when it contains `: `, ` #` or a quote, or starts with a backtick (the
   CLI quotes it for you; the check flags an unquoted title with `: `).
@@ -145,6 +150,7 @@ tb board --mine                            # only the tasks `tb me` owns (--owne
 tb check                                   # check only (exit 1 on problems)
 tb show T012                               # one task: header, owner, open questions, last log lines, allowed moves
 tb new --title "..." --type bug --priority high --problem "..."
+tb set T012 external_ticket=PROJ-123       # optional: the ticket of another system this task belongs to
 {{#if multiuser}}
 tb new --title "..." --type bug --priority low --owner {{dev}}   # a task owned by a dev
 {{/if}}

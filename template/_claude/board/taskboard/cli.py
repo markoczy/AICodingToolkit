@@ -23,15 +23,19 @@ from datetime import date
 from . import slots, textedit, workflow
 from .config import (BoardConfigError, check_hold_seconds, check_idle_minutes, check_update_seconds,
                      listen_host, load_board_config, local_path_of, schema_of, validate_local)
-from .model import (FILE_PATTERN, STATES, check_tasks, effective_owner, filter_board, format_board, is_id,
-                    latest_owner_decision, load_tasks, parse_task, task_ids)
+from .model import (FILE_PATTERN, MAX_TICKET_LENGTH, STATES, check_tasks, effective_owner, filter_board,
+                    format_board, is_id, is_ticket, latest_owner_decision, load_tasks, parse_task, task_ids,
+                    ticket_link)
 from .store import (apply_edit, atomic_write, content_hash, find_task_files, main_branch_block, move_file,
                     new_problems, next_id, task_write_lock)
 from .textedit import EditError
 from .vcs import REVIEW_FIELDS, backend, review_field
 
 BASE_SETTABLE = ["title", "type", "priority", "owner", "waiting_on", "blocked_by", "plan", "branch"]
-SETTABLE = BASE_SETTABLE + [r.name for r in REVIEW_FIELDS.values()]  # for the help text; settable() per config
+# The optional header fields come last, after the review field, as in the header itself.
+OPTIONAL_SETTABLE = ["external_ticket"]
+# Every key any board takes (settable() per config).
+SETTABLE = BASE_SETTABLE + [r.name for r in REVIEW_FIELDS.values()] + OPTIONAL_SETTABLE
 OWNER_DECISION_TEXT = re.compile(r"^\s*owner\s*:", re.IGNORECASE)
 EDITABLE_SECTIONS = ["Problem", "Approach", "Acceptance"]
 
@@ -49,8 +53,9 @@ def rel(config: dict, path: str) -> str:
 
 
 def settable(config: dict) -> list[str]:
-    """The header fields `tb set` takes for this board: the base fields and the vcs's review field."""
-    return BASE_SETTABLE + [review_field(config).name]
+    """The header fields `tb set` takes for this board: the base fields, the vcs's review field and the
+    optional fields."""
+    return BASE_SETTABLE + [review_field(config).name] + OPTIONAL_SETTABLE
 
 
 def strict_ownership(config: dict) -> bool:
@@ -235,6 +240,17 @@ def parse_value(key: str, raw: str, review=None):
         return items
     if key == "waiting_on" and is_id(value.upper()):
         return value.upper()
+    if key == "external_ticket":
+        return ticket_value(value)
+    return value
+
+
+def ticket_value(raw: str) -> str:
+    """A value for `external_ticket` as given on the command line, or a CliError that says what it may be."""
+    value = raw.strip()
+    if not is_ticket(value):
+        raise CliError(f"external_ticket is a ticket key or its web address: text without spaces, at most "
+                       f"{MAX_TICKET_LENGTH} characters, got {raw!r}")
     return value
 
 
@@ -299,6 +315,10 @@ def cmd_show(config: dict, args) -> int:
     review = review_field(config)
     print(f"plan: {h.get('plan') or '-'}   branch: {h.get('branch') or '-'}   "
           f"{review.name}: {review.label(h.get(review.name)) or '-'}")
+    if h.get("external_ticket") is not None:
+        link = ticket_link(h["external_ticket"], config.get("ticket_url"))
+        shown = link is not None and link != h["external_ticket"]
+        print(f"external_ticket: {h['external_ticket']}" + (f"   {link}" if shown else ""))
     open_q = [q for q in task["questions"] if q["status"] == "open"]
     print("open questions: " + ("none" if not open_q else ""))
     for q in open_q:
@@ -336,9 +356,10 @@ def cmd_new(config: dict, args) -> int:
         raise CliError(f"slug must be lowercase words joined by '-', got {slug!r}")
     name = f"{task_id}-{slug}.md"
     owner = owner_value(config, args.owner) if args.owner is not None else None
+    ticket = ticket_value(args.external_ticket) if args.external_ticket is not None else None
     text = textedit.new_task_text(task_id, args.title, args.type, args.priority, today(), state, args.by,
                                   read_text_arg(args.problem, args.problem_file), workflow.WAITING_ON[state],
-                                  owner=owner, review_field=review_field(config).name)
+                                  owner=owner, review_field=review_field(config).name, external_ticket=ticket)
     added = new_problems(None, text, state, name, schema_of(config), source["prefix"])
     if added:
         raise CliError("The new task would be inconsistent: " + "; ".join(added))
@@ -1128,6 +1149,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--slug", help="file name slug (default: from the title)")
     p.add_argument("--source", help="source name (default: the first source)")
     p.add_argument("--owner", help="a person from board.json people (default: null = default_owner)")
+    p.add_argument("--external-ticket", help="the ticket of another system this task belongs to: its key "
+                                             "(PROJ-123) or its web address")
     by(p)
     p.set_defaults(func=cmd_new)
 
@@ -1189,7 +1212,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_decide)
 
     p = sub.add_parser("set", help="set header fields: key=value ... (" + ", ".join(BASE_SETTABLE)
-                                   + ", pr on git boards, rev on svn boards); owner= alone sets the owner and "
+                                   + ", pr on git boards, rev on svn boards, "
+                                   + ", ".join(OPTIONAL_SETTABLE) + "); owner= alone sets the owner and "
                                    "records the decision")
     p.add_argument("id")
     p.add_argument("pairs", nargs="+")

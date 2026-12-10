@@ -50,6 +50,10 @@ What the format guarantees:
   took it and when.
 - **The log is append-only**: every state change and every material edit leaves a line.
 - **`waiting_on` always says whose turn it is**, which is what the board's columns, badges and the watcher use.
+- **A task can point at a ticket elsewhere.** The optional header line `external_ticket: PROJ-123` (a key, or
+  the ticket's web address) shows on the card and is a link on the task page once `ticket_url` in `board.json`
+  says where keys are found, for example `https://tracker.example/browse/{ticket}`. The harness never talks to
+  that system; the line is a pointer for people.
 
 ## The states and what each is for
 
@@ -92,11 +96,12 @@ Variants your answers generate:
 `tb serve` runs it; the supervisor's watcher starts it for you. It is a local page without a login.
 
 - One column per state, a card per task with its type, priority, who it waits on and its last log line.
-- Filters for source, priority, owner and "Waiting on: me / everyone", and a search over id, title and text. A
-  task number and Enter opens that task.
+- Filters for type, priority, owner and "Waiting on: me / everyone" (and for the source, on a board with
+  several task folders), and a search over id, title, external ticket and text. A task number and Enter opens
+  that task.
 - The **waiting on you** badge marks the tasks with an open question for you.
 - **Wake the supervisor now** ends the watcher's wait at once, when you do not want to wait for its batch.
-- A read-only reader for the plans, and a light and a dark theme.
+- A read-only reader for the plans, and a sun/moon switch between the dark and the light theme.
 
 ![A task page: each open question with one button per option](img/board-task.png)
 
@@ -134,6 +139,7 @@ tb new --title "..." --type bug --priority high --problem "..."
 tb ask T012 --for user "Which separator? (a) comma (recommended) (b) semicolon"
 tb answer T012 Q1 "a: comma" --via chat
 tb decide T012 "start approved" --decided-by Alex
+tb set T012 external_ticket=PROJ-123   # link the task to a ticket in another system
 tb move T012 ready            # refused with the reason when a precondition is not met
 tb done "T012 answered"       # check, commit (and push) the task files in one call
 tb serve                      # the web board alone
