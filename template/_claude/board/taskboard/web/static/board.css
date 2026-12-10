@@ -99,11 +99,6 @@
   .search { flex: 1 1 14rem; max-width: 32rem; margin-left: auto; }
 }
 
-/* Phone width: the columns stack and the page scrolls */
-@media (max-width: 719px) {
-  .board { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); overflow-x: visible; }
-}
-
 /* Desktop width: the board fills the window below the header and each column scrolls on its own */
 @media (min-width: 720px) {
   body[data-mode="board"] {
@@ -272,3 +267,124 @@ table.header th { color: var(--tb-text-muted); font-weight: 500; }
   color: var(--tb-text-muted);
 }
 .plan .body ul, .plan .body ol { margin: 0 0 var(--tb-space-3); }
+
+/* ---- Phone layout: the last rules of this file, so they apply over everything above ---- */
+
+/* Its controls are not shown at any other width */
+.column-toggle, .filters-toggle, .fields-toggle, .wake-short, .waiting-list { display: none; }
+
+/* Phone width: the columns stack and the page scrolls. With scripts (html.tb-js, set in base.html) a state is
+   one line with its count that opens and closes (board.js gives the open ones the class `open`), the filters
+   sit behind the "Filters" button next to the search, and the tasks that wait on this board's person are
+   listed above the states. Without scripts every state is open and the filters show, as on a wide window. */
+@media (max-width: 719px) {
+  /* No zoom into a field on focus (iOS Safari zooms below 16px) */
+  input, select, textarea { font-size: 1rem; }
+
+  /* Header: the brand, the notes, then wake and theme at the right end (in one row when the title is short);
+     below them the search with "Filters" (or the link back to the board), then the filters when they are open */
+  .tb-header { gap: var(--tb-space-2) var(--tb-space-3); padding: var(--tb-space-2) var(--tb-space-3); }
+  .tb-brand { order: 1; }
+  .you, .update-banner, .commits-note { order: 2; }
+  .wake-form { order: 3; margin-left: auto; }
+  .tb-header .theme-toggle { order: 4; margin-left: 0; }
+  .tb-header > .tb-nav, .search { order: 5; }
+  .tb-header > nav.tb-nav { flex: 1 1 100%; }
+  .tb-header > .filters { order: 6; }
+  .tb-header .tb-btn-quiet { min-height: 36px; }
+  .wake-long { display: none; }
+  .wake-short { display: inline; }
+  .search:not([hidden]) { display: flex; gap: var(--tb-space-2); }
+  .search input { flex: 1 1 0; min-width: 0; width: auto; }
+  .filters-toggle { display: inline-flex; flex: none; }
+  .filters-toggle[aria-expanded="true"] { border-color: var(--tb-primary); }
+  .filters {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--tb-space-2) var(--tb-space-3);
+  }
+  .filters .tb-field { flex-direction: column; align-items: stretch; gap: var(--tb-space-1); }
+  .filters select { width: 100%; min-height: 40px; }
+  .tb-js .filters:not(.open) { display: none; }
+
+  /* States */
+  .board { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); overflow-x: visible; gap: var(--tb-space-2); }
+  .more { padding: var(--tb-space-3); margin-bottom: var(--tb-space-2); }
+  .tb-js .column { min-height: 0; padding: 0 var(--tb-space-2); }
+  .tb-js .column h2 {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: var(--tb-space-2);
+    min-height: 44px;
+    margin: 0;
+    padding: 0 var(--tb-space-1);
+  }
+  /* The arrow: to the right on a closed state, down on an open one */
+  .tb-js .column h2::before, .tb-js .fields-toggle::before {
+    content: "";
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(-45deg);
+  }
+  .tb-js .column.open h2::before, .tb-js .task-fields.open .fields-toggle::before { transform: rotate(45deg); }
+  .tb-js .column h2 .count { margin-left: auto; }
+  /* The whole line is the button */
+  .tb-js .column-toggle {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--tb-radius-sm);
+    background: none;
+    cursor: pointer;
+  }
+  .tb-js .column:not(.open) > :not(h2) { display: none; }
+
+  /* The tasks that wait on this board's person, above the states (built by board.js) */
+  .tb-js .waiting-list { display: block; margin-bottom: var(--tb-space-3); }
+  .waiting-list h2 {
+    font-size: var(--tb-text-sm);
+    margin: 0 var(--tb-space-1) var(--tb-space-2);
+    color: var(--tb-accent);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .waiting-list p { margin: 0 var(--tb-space-1); }
+
+  /* Task page: the input first, then the header fields behind "Details", then the text; larger buttons */
+  #task-live { display: flex; flex-direction: column; }
+  #task-live > .input { order: 1; }
+  #task-live > .task-fields { order: 2; margin-bottom: var(--tb-space-4); }
+  #task-live > .body { order: 3; }
+  .tb-js .fields-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--tb-space-2);
+    width: 100%;
+    min-height: 44px;
+    padding: 0 var(--tb-space-3);
+    border: 1px solid var(--tb-border);
+    border-radius: var(--tb-radius-md);
+    background: var(--tb-surface);
+    color: var(--tb-text-muted);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tb-js .task-fields:not(.open) table.header { display: none; }
+  .task-fields table.header { margin: var(--tb-space-2) var(--tb-space-1) 0; }
+  table.header td { overflow-wrap: anywhere; }
+  .detail h1 { font-size: var(--tb-text-lg); overflow-wrap: anywhere; }
+  .input .tb-btn { min-height: 44px; }
+  /* The hint of a checkout without a person is a sentence with a command in it: it wraps as text */
+  .input .answering-as { display: block; overflow-wrap: anywhere; }
+  .input .option-btn { padding: var(--tb-space-2) var(--tb-space-3); }
+  .input .options li { margin-bottom: var(--tb-space-2); }
+}

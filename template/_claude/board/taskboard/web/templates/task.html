@@ -26,12 +26,16 @@
   </section>
   {% endif %}
 
+  {# At phone width the header fields come after the input and fold behind "Details" (board.css, board.js). #}
   {% if header %}
+  <div class="task-fields">
+  <button type="button" class="fields-toggle" aria-expanded="false">Details</button>
   <table class="header">
     {% for key, value in header.items() %}
     <tr><th>{{ key }}</th><td>{% if key == 'plan' and plan_url %}<a href="{{ plan_url }}">{{ value }}</a>{% elif key == 'external_ticket' and ticket_url %}<a href="{{ ticket_url }}" target="_blank" rel="noopener noreferrer">{{ value }}</a>{% elif value is none %}-{% elif value is sequence and value is not string %}{{ value|join(', ') or '-' }}{% else %}{{ value }}{% endif %}</td></tr>
     {% endfor %}
   </table>
+  </div>
   {% endif %}
 
   <section class="input tb-card">

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block nav %}
-<form class="filters tb-nav" method="get" action="{{ url_for('board') }}">
+<form class="filters tb-nav" id="filters" method="get" action="{{ url_for('board') }}">
   {# A board with one task folder has nothing to choose here. #}
   {% if sources|length > 1 %}
   <label class="tb-field">Source
@@ -49,11 +49,14 @@
 </form>
 {# Outside the filters form (it has no name either), so a filter change never sends the search text; the
    query is kept in sessionStorage instead, and board.js fetches the board with it (`?q=`): the server searches.
-   Outside #board-live, so the live refresh never replaces it. #}
+   Outside #board-live, so the live refresh never replaces it. The "Filters" button shows at phone width
+   only (board.css), where it opens and closes the filters form; it names how many filters are set. #}
 <div class="search" hidden>
   <input type="search" id="search" aria-label="Search tasks" placeholder="Search id, title and text"
          title="A task number (123 or T123) and Enter opens the task" data-locate-url="{{ url_for('api_locate') }}"
          maxlength="{{ max_query }}" autocomplete="off" spellcheck="false">
+  <button type="button" id="filters-toggle" class="tb-btn tb-btn-quiet filters-toggle" aria-expanded="false"
+          aria-controls="filters">Filters{% if active_filters %} ({{ active_filters }}){% endif %}</button>
 </div>
 {% endblock %}
 {% block content %}
@@ -66,11 +69,12 @@
 {% endif %}
 <div class="board">
   {# A column shows up to column_limit cards (all of them with ?all=<state>); its count is "shown of all" when
-     the limit or the search leaves some out. #}
+     the limit or the search leaves some out. The button in the heading shows at phone width only (board.css),
+     where a state is one line that opens and closes (board.js). #}
   {% for col in columns %}
   {% set state = col.state %}
   <section class="column" data-state="{{ state }}">
-    <h2>{{ state }} <span class="count">{% if col.cards|length != col.total %}{{ col.cards|length }} of {% endif %}{{ col.total }}</span></h2>
+    <h2>{{ state }} <span class="count">{% if col.cards|length != col.total %}{{ col.cards|length }} of {% endif %}{{ col.total }}</span><button type="button" class="column-toggle" aria-expanded="false" aria-label="Show or hide {{ state }}"></button></h2>
     {% for c in col.cards %}
     <a class="card prio-{{ c.priority or 'none' }}{% if c.broken %} broken{% endif %}{% if c.waiting_me %} waiting-user{% endif %}"
        href="{{ url_for('task', source_name=c.source, state=c.state, file_name=c.file) }}">

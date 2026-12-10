@@ -116,7 +116,7 @@ the part of its `CLAUDE.md` you write, what may be quoted in an answer and what 
 ## The web board on the network
 
 The web board listens on the loopback address only, because it has no login. To read and answer from another
-machine in a network you trust (a laptop, a tablet), name the addresses by which this machine is reached in
+machine in a network you trust (a laptop, a tablet, a phone: the board has a layout for a narrow window), name the addresses by which this machine is reached in
 the checkout's `.claude/board/local.json` and restart the board:
 
 ```json

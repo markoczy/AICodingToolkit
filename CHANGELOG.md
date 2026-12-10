@@ -7,6 +7,36 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.11.0 - 2026-12-10
+
+The web board has a layout for a phone. It applies in a window narrower than 720px; a wider window looks and
+works as before.
+
+- **What waits on you comes first.** The board lists the tasks with an open question for you above the states,
+  each with its state, or says that nothing waits on you.
+- **A state is one line.** Every state shows its name and count; a tap opens or closes it, and the states you
+  opened stay open (kept per browser). While a search is typed in or "Waiting on: me" is chosen, every state
+  that holds cards is open instead.
+- **A short header.** The filters sit behind a "Filters" button next to the search, which names how many are
+  set; the wake button reads "Wake now".
+- **The task page starts with your input.** The open questions and the note come first, with larger buttons;
+  the header fields follow behind "Details", then the task's text.
+- Without scripts every state is open and the filters show, as before.
+
+**For the agents**
+
+- Nothing changes: `tb`, the watcher and the task files are untouched. A person can now answer on a phone once
+  the board is reachable from it (`allowed_hosts` in `local.json`, which only that person sets).
+
+**Upgrade steps**
+
+- None. A project that changed `board.css`, `board.js` or a template of the web board merges them by hand, as
+  the upgrade says.
+
+**Settings**
+
+- None.
+
 ## 1.10.0 - 2026-12-10
 
 The board's listing stays short on a long board, and a search replaces reading it. `tb board` printed every

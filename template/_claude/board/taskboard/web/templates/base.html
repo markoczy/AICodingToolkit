@@ -4,8 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}{{ board_title }}{% endblock %}</title>
-{# The theme is set before the stylesheets load, so a light page never flashes dark (board.js switches it). #}
-<script>try { if (localStorage.getItem("taskBoardTheme") === "light") { document.documentElement.dataset.theme = "light"; } } catch (e) {}</script>
+{# Before the stylesheets load: the mark that scripts run (board.css folds the phone layout only with it, and
+   board.js opens what is open), and the theme, so a light page never flashes dark (board.js switches it). #}
+<script>document.documentElement.classList.add("tb-js"); try { if (localStorage.getItem("taskBoardTheme") === "light") { document.documentElement.dataset.theme = "light"; } } catch (e) {}</script>
 <link rel="stylesheet" href="{{ url_for('static', filename='base.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='board.css') }}">
 {% for href, type in brand_favicons %}<link rel="icon" href="{{ href }}" type="{{ type }}">
@@ -25,7 +26,8 @@
   <form class="wake-form" method="post" action="{{ url_for('wake') }}" title="End the watcher's wait at once: the session reads the board input now instead of after its quiet and hold periods">
     <input type="hidden" name="token" value="{{ wake_token }}">
     <input type="hidden" name="next" value="{{ wake_next }}">
-    <button type="submit" class="tb-btn tb-btn-quiet wake-btn">{{ wake_label }}</button>
+    {# At phone width the short label shows (board.css); the name of the button is the long one. #}
+    <button type="submit" class="tb-btn tb-btn-quiet wake-btn" aria-label="{{ wake_label }}"><span class="wake-long">{{ wake_label }}</span><span class="wake-short" aria-hidden="true">Wake now</span></button>
     {% if wake_requested %}<span class="wake-note tb-muted">Wake requested</span>{% endif %}
   </form>
   {# The sun/moon switch: the knob sits on the theme in use. board.js keeps aria-checked (on = dark) and the

@@ -218,7 +218,7 @@ board starts: stop a running board (or let it stop by its idle exit) after chang
 ## Web board
 
 `tb serve` (or `tb watch`, which starts it) -> http://127.0.0.1:5070/. One column per state (each scrolls on a
-wide window; stacked on a phone), filters (type, priority, owner, "Waiting on: me / everyone", and the source on a
+wide window; one line per state on a phone, see below), filters (type, priority, owner, "Waiting on: me / everyone", and the source on a
 board with several task folders), a keyword search (id,
 title, owner, external ticket, text; a task number such as `123` or `T123` and Enter opens that task directly), the check's problems, and a page per task that follows the task when it moves.
 
@@ -232,6 +232,15 @@ after the last keystroke, every word must occur (as part of a word, in any case)
 The search text is kept for the browser tab, not in the address; `/?q=<words>` works as a link. The board reads
 the task files through a cache (`cache.py`): a file is parsed again only when its size, modification time or file
 number changed, and a file written in the last seconds is always read again. Writes never use the cache.
+
+On a phone (a window narrower than 720px) the same pages are laid out for one hand; a wider window shows none
+of this. The board lists the tasks that wait on you first, each with its state, or says that nothing waits on
+you. Below them every state is one line with its count: a tap opens or closes it, and the states you opened stay
+open (kept per browser in localStorage). While a search is typed in or "Waiting on: me" is chosen, every state
+that holds cards is open instead and the list is left out. The filters sit behind the "Filters" button next to
+the search; the button names how many are set. A task page shows "Your input" first with larger buttons, then
+the header fields behind "Details" (open or closed as you left it), then the task's text. Without scripts every
+state is open and the filters show.
 
 Cards of
 tasks with an owner show `owner <name>`, cards of tasks with an `external_ticket` its key (of a web address the

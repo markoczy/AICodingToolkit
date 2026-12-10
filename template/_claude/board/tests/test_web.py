@@ -1712,6 +1712,79 @@ class TestTheme:
         assert ':root[data-theme="light"]' in css
 
 
+class TestPhoneLayout:
+    """What the pages carry for the phone layout. Which states are open, the list of what waits and the
+    buttons' effect are board.js and board.css (below 720px); a wide window shows none of it."""
+
+    def css(self) -> str:
+        with open(os.path.join(BOARD_WEB_DIR, "static", "board.css"), encoding="utf-8") as f:
+            return f.read()
+
+    def test_every_page_marks_that_scripts_run_before_the_stylesheets(self, plan_client):
+        for url in ("/", TASK_URL, "/plan/2610-01-A-Plan.md"):
+            html = plan_client.get(url).get_data(as_text=True)
+            assert html.index('classList.add("tb-js")') < html.index('href="/static/base.css"'), url
+
+    def test_every_column_heading_has_a_closed_toggle_named_after_its_state(self, client):
+        html = client.get("/").get_data(as_text=True)
+        toggles = re.findall(r'<section class="column" data-state="([^"]+)">\s*<h2>[^<]+<span class="count">[^<]*'
+                             r'</span><button type="button" class="column-toggle" aria-expanded="false" '
+                             r'aria-label="Show or hide ([^"]+)"></button></h2>', html)
+        assert toggles == [(state, state) for state in STATES]
+        # The cards are in the page whatever is open: a window without scripts shows every state.
+        assert set(cards(html)) >= {"T001", "P001"}
+
+    def test_the_filters_button_names_how_many_filters_are_set(self, client):
+        def button(**params) -> str:
+            html = client.get("/", query_string=params).get_data(as_text=True)
+            assert html.index('<form class="filters tb-nav" id="filters"') < html.index('id="filters-toggle"')
+            return re.search(r'id="filters-toggle"[^>]*aria-controls="filters">([^<]*)</button>', html).group(1)
+
+        assert button() == "Filters"
+        assert button(priority="high") == "Filters (1)"
+        assert button(priority="high", source="public", waiting="me") == "Filters (3)"
+        # A value the board does not know is no filter; the search is none either.
+        assert button(type="nonsense", owner="Nobody", q="task") == "Filters"
+
+    def test_the_wake_button_has_a_short_label_and_keeps_its_name(self, client):
+        html = client.get("/").get_data(as_text=True)
+        button = html[html.index('class="tb-btn tb-btn-quiet wake-btn"'):]
+        button = button[:button.index("</button>")]
+        assert 'aria-label="Wake the supervisor now"' in button
+        assert '<span class="wake-long">Wake the supervisor now</span>' in button
+        assert '<span class="wake-short" aria-hidden="true">Wake now</span>' in button
+
+    def test_a_task_page_has_details_around_its_header_fields(self, client):
+        html = client.get(TASK_URL).get_data(as_text=True)
+        fields = html[html.index('<div class="task-fields">'):]
+        assert html.index('id="task-live"') < html.index('<div class="task-fields">') < html.index('class="input')
+        assert fields.index('class="fields-toggle" aria-expanded="false">Details</button>') < fields.index(
+            '<table class="header">') < fields.index("</table>") < fields.index("</div>")
+
+    def test_the_phone_controls_show_at_phone_width_only(self):
+        css = re.sub(r"/\*.*?\*/", "", self.css(), flags=re.DOTALL)
+        hidden = ".column-toggle, .filters-toggle, .fields-toggle, .wake-short, .waiting-list { display: none; }"
+        phone = "@media (max-width: 719px)"
+        # Hidden outside the phone block, which is the last rule of the file (so it applies over all others).
+        assert css.count(hidden) == 1 and css.count(phone) == 1
+        assert css.index(hidden) < css.index(phone) == css.rindex("@media")
+        before, block = css.split(phone)
+        assert ".tb-js" not in before and block.rstrip().endswith("}")
+        for rule in (".tb-js .column:not(.open) > :not(h2) { display: none; }",
+                     ".tb-js .filters:not(.open) { display: none; }",
+                     ".tb-js .task-fields:not(.open) table.header { display: none; }"):
+            assert rule in block, rule
+
+    def test_the_script_keeps_what_is_open(self):
+        with open(os.path.join(BOARD_WEB_DIR, "static", "board.js"), encoding="utf-8") as f:
+            script = f.read()
+        for name in ('"taskBoardOpenStates"', '"taskBoardDetails"', 'closest(".column-toggle")',
+                     'closest(".fields-toggle")', 'getElementById("filters-toggle")'):
+            assert name in script, name
+        # The board is dressed after every rendering: on load and after each swap of a refresh or a search.
+        assert script.count("dressBoard();") == 2 and script.count("dressTask();") == 2
+
+
 def brand_folder(tmp_path, *names):
     """A brand folder in tmp_path holding the named files (and one that is never used)."""
     content = {".svg": b'<svg xmlns="http://www.w3.org/2000/svg"/>', ".ico": b"\0\0\1\0", ".webp": b"RIFF....WEBP",

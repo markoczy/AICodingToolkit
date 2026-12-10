@@ -103,6 +103,9 @@ Variants your answers generate:
   `board.json`) with "Show all" below them, the finished states show their newest tasks first, and a task that
   waits on you is never left out. The search always covers every task.
 - The **waiting on you** badge marks the tasks with an open question for you.
+- On a phone the board lists what waits on you first; below, every state is one line with its count that opens
+  with a tap. A task page starts with your input, with larger buttons. To reach the board from the phone, see
+  [The web board on the network](deployment.md#the-web-board-on-the-network).
 - **Wake the supervisor now** ends the watcher's wait at once, when you do not want to wait for its batch.
 - A read-only reader for the plans, and a sun/moon switch between the dark and the light theme.
 

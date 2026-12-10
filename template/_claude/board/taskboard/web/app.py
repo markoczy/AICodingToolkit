@@ -468,6 +468,8 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
             selected_source=selected_source, selected_priority=selected_priority, selected_owner=selected_owner,
             types=types, selected_type=selected_type, searching=bool(words), column_limit=limit,
             max_query=MAX_QUERY_LENGTH,
+            active_filters=sum(1 for value in (selected_source, selected_type, selected_priority, selected_owner,
+                                               selected_waiting) if value),
             selected_waiting=selected_waiting, refresh_ms=refresh_ms, fingerprint=fingerprint(config["sources"]),
             mode="board")
 

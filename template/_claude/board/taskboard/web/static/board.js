@@ -9,6 +9,11 @@
 // for the browser tab (sessionStorage), not in the address. Enter on a task number (123 or T123) opens that task,
 // wherever it is and whatever the filters show. The plan view has nothing to refresh. The header's sun/moon switch changes
 // between the dark and the light theme and keeps the choice in localStorage (base.html applies it on load).
+// The phone layout (board.css, below 720px) gets its state here: which states of the board are open (the ones
+// the user opened, kept in localStorage; while the board is narrowed down by a search or by "Waiting on: me",
+// every state that has cards), the list of the tasks that wait on this board's person above the states, the
+// "Filters" button, and "Details" on a task page (open or closed, kept in localStorage). At any other width
+// none of it shows.
 (function () {
   var body = document.body;
   var known = body.dataset.fingerprint;
@@ -105,11 +110,16 @@
         live.querySelectorAll(".column").forEach(function (c) { scrolls[c.dataset.state] = c.scrollTop; });
         var board = live.querySelector(".board");
         var boardLeft = board ? board.scrollLeft : 0;
+        var pageLeft = window.scrollX;
+        var pageTop = window.scrollY;
         live.innerHTML = fresh.innerHTML;
+        dressBoard();
         if (keepScroll) {
           live.querySelectorAll(".column").forEach(function (c) {
             if (scrolls[c.dataset.state]) { c.scrollTop = scrolls[c.dataset.state]; }
           });
+          // At phone width the page scrolls, not the columns.
+          window.scrollTo(pageLeft, pageTop);
         }
         board = live.querySelector(".board");
         if (board) { board.scrollLeft = boardLeft; }
@@ -232,6 +242,7 @@
     Array.prototype.forEach.call(fresh.attributes, function (a) { live.setAttribute(a.name, a.value); });
     live.replaceChildren.apply(live, Array.prototype.slice.call(fresh.childNodes));
     head.replaceChildren.apply(head, Array.prototype.slice.call(freshHead.childNodes));
+    dressTask();
     document.title = page.title;
     if (caret && document.contains(caret.field)) {
       caret.field.focus({preventScroll: true});
@@ -344,9 +355,20 @@
     try { kept = window.sessionStorage.getItem(SEARCH_KEY) || ""; } catch (e) {}
     search.value = rendered || kept;
     search.parentElement.hidden = false;
-    search.addEventListener("input", function () { search.setCustomValidity(""); remember(); searchSoon(); });
+    search.addEventListener("input", function () {
+      search.setCustomValidity("");
+      narrowedChoice = {};
+      remember();
+      searchSoon();
+    });
     search.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { search.value = ""; search.setCustomValidity(""); remember(); runSearch(); }
+      if (e.key === "Escape") {
+        search.value = "";
+        search.setCustomValidity("");
+        narrowedChoice = {};
+        remember();
+        runSearch();
+      }
       if (e.key === "Enter") { openTask(); }
     });
     if (rendered) { remember(); } else if (kept) { runSearch(); }
@@ -373,6 +395,137 @@
       filters.submit();
     });
   }
+
+  // ---- The phone layout's state (see the head of this file) ----
+
+  var OPEN_KEY = "taskBoardOpenStates";
+  var FIELDS_KEY = "taskBoardDetails";
+  // The states the user opened, and what they opened or closed while the board is narrowed down (kept until
+  // the search text changes or the page is left).
+  var openStates = {};
+  var narrowedChoice = {};
+  try {
+    JSON.parse(window.localStorage.getItem(OPEN_KEY) || "[]").forEach(function (s) { openStates[s] = true; });
+  } catch (e) {}
+
+  function filterValue(name) {
+    var field = filters ? filters.querySelector('select[name="' + name + '"]') : null;
+    return field ? field.value : "";
+  }
+
+  // Narrowed down: a search, or the filter "Waiting on: me". Then every state that has cards is open.
+  function narrowed() {
+    return (search !== null && search.value.trim() !== "") || filterValue("waiting") === "me";
+  }
+
+  function isOpen(column) {
+    var state = column.dataset.state;
+    if (narrowed()) {
+      return state in narrowedChoice ? narrowedChoice[state] : column.querySelector(".card") !== null;
+    }
+    return openStates[state] === true;
+  }
+
+  function showOpen(part, toggle, open) {
+    part.classList.toggle("open", open);
+    if (toggle) { toggle.setAttribute("aria-expanded", open ? "true" : "false"); }
+  }
+
+  // The cards that wait on this board's person, once more above the states, each with its state. Not while the
+  // board is narrowed down: then the open states show them.
+  function listWaiting(live) {
+    var board = live.querySelector(".board");
+    if (!board || narrowed()) { return; }
+    var cards = live.querySelectorAll(".column .card.waiting-user");
+    var list = document.createElement("section");
+    list.className = "waiting-list";
+    if (cards.length) {
+      var head = document.createElement("h2");
+      head.textContent = "Waiting on you ";
+      var count = document.createElement("span");
+      count.className = "count";
+      count.textContent = cards.length;
+      head.appendChild(count);
+      list.appendChild(head);
+    } else {
+      var none = document.createElement("p");
+      none.className = "tb-muted";
+      var selection = filters !== null &&
+        Array.prototype.some.call(filters.querySelectorAll("select"), function (s) { return s.value !== ""; });
+      none.textContent = selection ? "Nothing in this selection waits on you." : "Nothing waits on you.";
+      list.appendChild(none);
+    }
+    cards.forEach(function (card) {
+      var copy = card.cloneNode(true);
+      var meta = copy.querySelector(".meta");
+      var column = card.closest(".column");
+      if (meta && column) {
+        var state = document.createElement("span");
+        state.textContent = column.dataset.state;
+        meta.insertBefore(state, meta.firstChild);
+      }
+      list.appendChild(copy);
+    });
+    board.parentNode.insertBefore(list, board);
+  }
+
+  // After every rendering of the board (the page itself, a refresh, a search): which states are open, and the
+  // list of what waits.
+  function dressBoard() {
+    var live = document.getElementById("board-live");
+    if (!live) { return; }
+    live.querySelectorAll(".column").forEach(function (column) {
+      showOpen(column, column.querySelector(".column-toggle"), isOpen(column));
+    });
+    listWaiting(live);
+  }
+
+  // After every rendering of a task: "Details" open or closed, as it was left.
+  function dressTask() {
+    var fields = document.querySelector("#task-live .task-fields");
+    if (!fields) { return; }
+    var open = false;
+    try { open = window.localStorage.getItem(FIELDS_KEY) === "open"; } catch (e) {}
+    showOpen(fields, fields.querySelector(".fields-toggle"), open);
+  }
+
+  // The clicks are taken at #board-live and #task-live, which stay when their content is replaced.
+  var boardLive = document.getElementById("board-live");
+  if (boardLive) {
+    boardLive.addEventListener("click", function (e) {
+      var toggle = e.target.closest(".column-toggle");
+      var column = toggle ? toggle.closest(".column") : null;
+      if (!column) { return; }
+      var open = !column.classList.contains("open");
+      var state = column.dataset.state;
+      if (narrowed()) {
+        narrowedChoice[state] = open;
+      } else {
+        if (open) { openStates[state] = true; } else { delete openStates[state]; }
+        try { window.localStorage.setItem(OPEN_KEY, JSON.stringify(Object.keys(openStates))); } catch (err) {}
+      }
+      showOpen(column, toggle, open);
+    });
+  }
+  var taskLive = document.getElementById("task-live");
+  if (taskLive) {
+    taskLive.addEventListener("click", function (e) {
+      var toggle = e.target.closest(".fields-toggle");
+      var fields = toggle ? toggle.closest(".task-fields") : null;
+      if (!fields) { return; }
+      var open = !fields.classList.contains("open");
+      try { window.localStorage.setItem(FIELDS_KEY, open ? "open" : "closed"); } catch (err) {}
+      showOpen(fields, toggle, open);
+    });
+  }
+  var filtersToggle = document.getElementById("filters-toggle");
+  if (filtersToggle && filters) {
+    filtersToggle.addEventListener("click", function () {
+      showOpen(filters, filtersToggle, !filters.classList.contains("open"));
+    });
+  }
+  dressBoard();
+  dressTask();
 
   // The header line of the periodic update (only when the board updates): refreshed from /api/update.
   var banner = document.getElementById("update-banner");
