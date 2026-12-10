@@ -583,17 +583,20 @@ class TestApp:
         html = client.get("/?waiting=everyone").get_data(as_text=True)
         assert "T001" in html and "T003" not in html and "P001" in html
 
-    def test_cards_carry_their_search_text(self, client, root):
+    def test_the_search_finds_a_task_by_its_text(self, client, root):
         path = root / "01-Refinement" / "T001-a-task.md"
         path.write_bytes(TASK.replace("Something.", 'Only-In-Body "quoted" <b>&amp;</b>').encode())
+        assert sorted(found(client, "")) == ["P001", "P002-broken.md", "T001", "T002"]
+        assert found(client, "only-in-body") == ["T001"]
+        assert found(client, '"quoted"') == ["T001"] and found(client, "<b>&amp;</b>") == ["T001"]
+        assert found(client, "t001-a-task.md") == ["T001"]
+        assert found(client, "p002-broken") == ["P002-broken.md"]
+
+    def test_cards_do_not_carry_the_tasks_text(self, client, root):
+        path = root / "01-Refinement" / "T001-a-task.md"
+        path.write_bytes(TASK.replace("Something.", "Only-In-Body").encode())
         html = client.get("/").get_data(as_text=True)
-        texts = card_search_texts(html)
-        assert sorted(texts) == ["P001", "P002-broken.md", "T001", "T002"]
-        assert "only-in-body" in texts["T001"] and "only-in-body" not in texts["T002"]
-        assert '"quoted"' in texts["T001"] and "<b>&amp;</b>" in texts["T001"]
-        assert "<b>" not in html
-        assert texts["T001"].startswith("t001 t001-a-task.md a task ")
-        assert texts["P002-broken.md"] == "p002-broken.md"
+        assert "data-search" not in html and "only-in-body" not in html.lower()
 
     def test_board_has_the_search_field_in_the_header_outside_the_refreshed_part(self, client):
         html = client.get("/").get_data(as_text=True)
@@ -1174,8 +1177,8 @@ class TestOwnerOnTheBoard:
         assert "01-Refinement / T001-a-task.md · owner Alex (default)</p>" in html
 
     def test_search_finds_the_owner(self, owned, monkeypatch):
-        texts = card_search_texts(owner_app(owned, monkeypatch).get("/").get_data(as_text=True))
-        assert "robin" in texts["T003"].split() and "robin" not in texts["T001"].split()
+        client = owner_app(owned, monkeypatch)
+        assert "T003" in found(client, "robin") and "T001" not in found(client, "robin")
 
     def test_waiting_on_me_follows_the_checkouts_person(self, owned, monkeypatch):
         client = owner_app(owned, monkeypatch, me="Alex")
@@ -1269,14 +1272,230 @@ class TestTaskPageRefresh:
         assert "Changed meanwhile." in path.read_text(encoding="utf-8")
 
 
-def card_search_texts(html: str) -> dict[str, str]:
-    """The data-search text of every card on the board, by the card's id (HTML entities decoded)."""
+def found(client, query: str, **params) -> list[str]:
+    """The ids of the cards the board shows for a search (`?q=`), in the order of the page."""
+    html = client.get("/", query_string={"q": query, **params}).get_data(as_text=True)
+    return list(cards(html))
+
+
+def counts(html: str) -> dict[str, str]:
+    """The count in every column's header, by state."""
+    return dict(re.findall(r'<section class="column" data-state="([^"]+)">\s*<h2>[^<]+<span class="count">([^<]*)</span>',
+                           html))
+
+
+def links(html: str) -> dict[str, tuple[str, str]]:
+    """(address, text) of the link below a column's cards ("Show all ..."), by state, where there is one."""
     import html as html_lib
     out = {}
-    for m in re.finditer(r'<a class="card[^"]*"\s+data-search="([^"]*)".*?<span class="id">([^<]*)</span>',
-                         html, flags=re.DOTALL):
-        out[html_lib.unescape(m.group(2))] = html_lib.unescape(m.group(1))
+    for chunk in html.split('<section class="column" data-state="')[1:]:
+        m = re.search(r'<a class="more" href="([^"]*)">([^<]*)</a>', chunk)
+        if m:
+            out[chunk.split('"', 1)[0]] = (html_lib.unescape(m.group(1)), m.group(2))
     return out
+
+
+def many_tasks(root, state: str, numbers, replace: dict | None = None) -> None:
+    """Task files T<number> in state, from TASK with waiting_on null and no open question; replace: one
+    (old, new) text by number, e.g. {7: ("priority: high", "priority: low")}."""
+    replace = replace or {}
+    for number in numbers:
+        text = TASK.replace("T001", f"T{number:03d}").replace("waiting_on: user ", "waiting_on: null ").replace(
+            "(open, for user): Which one?", "(answered 2026-10-02, user): Which one? → this").replace(
+            "(open, for supervisor): Internal?", "(answered 2026-10-02, supervisor): Internal? → no")
+        for old, new in [replace[number]] if number in replace else []:
+            assert old in text
+            text = text.replace(old, new)
+        (root / state / f"T{number:03d}-task-{number}.md").write_bytes(text.encode())
+
+
+class TestSearchOnTheServer:
+    @pytest.fixture
+    def sample(self, root):
+        many_tasks(root, "00-Conception", range(10, 16))
+        texts = {10: "The yf_trailing_pe field of data_access/sqlite.py", 11: "Export the Weekly report as CSV",
+                 12: "export only", 13: "Weekly", 14: "ÄÖÜ straße Müller", 15: "a b c"}
+        for number, body in texts.items():
+            path = root / "00-Conception" / f"T{number:03d}-task-{number}.md"
+            path.write_bytes(path.read_bytes().replace(b"Something.", body.encode()))
+        return LocalClient(create_app(validate_board_config(config_dict(root))).test_client())
+
+    def test_every_word_must_occur(self, sample):
+        assert found(sample, "export") == ["T011", "T012"]
+        assert found(sample, "export weekly") == ["T011"]
+        assert found(sample, "  weekly   EXPORT ") == ["T011"]
+        assert found(sample, "export nowhere") == []
+
+    def test_a_word_matches_inside_a_word(self, sample):
+        assert found(sample, "trailing_pe") == ["T010"] and found(sample, "access/sql") == ["T010"]
+        assert found(sample, "ekl") == ["T011", "T013"]
+
+    def test_case_and_umlauts(self, sample):
+        assert found(sample, "äöü") == ["T014"] and found(sample, "MÜLLER") == ["T014"]
+
+    def test_it_is_the_rule_of_search_text(self, sample, root):
+        """The board shows exactly the tasks whose search_text() holds every word (the rule the cards' own
+        text had while the browser searched)."""
+        tasks = load_tasks(str(root))["tasks"]
+        for query in ("export", "weekly csv", "t01", "task", "a b", "2026-10-01", "created.", "bug high", "zzz",
+                      "problem", "T012", "task-13.md"):
+            words = query.lower().split()
+            expected = sorted(t["header"]["id"] for t in tasks if all(w in search_text(t) for w in words))
+            assert sorted(found(sample, query)) == expected, query
+
+    def test_the_search_works_with_the_filters(self, sample, root):
+        many_tasks(root, "00-Conception", [16], {16: ("priority: high", "priority: low")})
+        path = root / "00-Conception" / "T016-task-16.md"
+        path.write_bytes(path.read_bytes().replace(b"Something.", b"export too"))
+        assert found(sample, "export") == ["T011", "T012", "T016"]
+        assert found(sample, "export", priority="low") == ["T016"]
+
+    def test_the_count_compares_with_the_column(self, sample):
+        html = sample.get("/", query_string={"q": "export"}).get_data(as_text=True)
+        assert counts(html)["00-Conception"] == "2 of 6" and counts(html)["01-Refinement"] == "0 of 1"
+        assert counts(sample.get("/").get_data(as_text=True))["00-Conception"] == "6"
+
+    def test_a_changed_file_is_found_by_its_new_text(self, sample, root):
+        assert found(sample, "weekly") == ["T011", "T013"]
+        path = root / "00-Conception" / "T013-task-13.md"
+        path.write_bytes(path.read_bytes().replace(b"Weekly", b"Monthly report"))
+        assert found(sample, "weekly") == ["T011"] and found(sample, "monthly") == ["T013"]
+
+    def test_a_settled_file_is_found_by_its_new_text_too(self, sample, root):
+        """Old modification times before and after: the cached entry of the first search is not used."""
+        path = root / "00-Conception" / "T013-task-13.md"
+        os.utime(path, (1_700_000_000, 1_700_000_000))
+        assert found(sample, "weekly") == ["T011", "T013"]
+        assert found(sample, "weekly") == ["T011", "T013"]
+        path.write_bytes(path.read_bytes().replace(b"Weekly", b"Yearly"))
+        os.utime(path, (1_700_000_060, 1_700_000_060))
+        assert found(sample, "weekly") == ["T011"] and found(sample, "yearly") == ["T013"]
+
+    def test_the_search_text_reaches_the_page_only_escaped(self, sample):
+        """The page's address is in the wake form (where the button leads back to), percent-encoded."""
+        html = sample.get("/", query_string={"q": '"><script>alert(1)</script>'}).get_data(as_text=True)
+        assert "<script>alert" not in html and '"><script' not in html
+
+    def test_a_very_long_search_is_cut(self, sample):
+        """After 200 characters the rest is ignored (the field takes no more either)."""
+        assert found(sample, "export" + " x" * 5000) == ["T011", "T012"]
+        assert found(sample, "export" + " " * 200 + "nowhere") == ["T011", "T012"]
+        html = sample.get("/").get_data(as_text=True)
+        assert 'maxlength="200"' in re.search(r'<input type="search"[^>]*>', html).group(0)
+
+
+class TestColumnLimit:
+    def app(self, root, **config):
+        return LocalClient(create_app(validate_board_config(config_dict(root, **config))).test_client())
+
+    def test_the_default_is_50_and_0_means_no_limit(self, root):
+        assert validate_board_config(config_dict(root))["column_limit"] == 50
+        assert validate_board_config(config_dict(root, column_limit=0))["column_limit"] == 0
+        for bad in (-1, 2.5, "50", True, None):
+            with pytest.raises(BoardConfigError, match="column_limit"):
+                validate_board_config(config_dict(root, column_limit=bad))
+
+    def test_a_short_column_is_shown_as_before(self, root):
+        many_tasks(root, "00-Conception", range(10, 15))
+        html = self.app(root, column_limit=5).get("/").get_data(as_text=True)
+        assert counts(html)["00-Conception"] == "5" and "00-Conception" not in links(html)
+
+    def test_a_long_column_shows_its_first_cards_and_a_link_to_all(self, root):
+        many_tasks(root, "00-Conception", range(10, 22), {
+            20: ("priority: high", "priority: low"), 21: ("priority: high", "priority: medium")})
+        client = self.app(root, column_limit=5)
+        html = client.get("/").get_data(as_text=True)
+        assert [i for i in cards(html) if i >= "T010"] == ["T010", "T011", "T012", "T013", "T014"]
+        assert counts(html)["00-Conception"] == "5 of 12"
+        address, text = links(html)["00-Conception"]
+        assert text == "Show all 12" and address == "/?all=00-Conception"
+        html = client.get(address).get_data(as_text=True)
+        # In full, in the column's order: by priority, then by id.
+        assert [i for i in cards(html) if i >= "T010"] == [f"T{n:03d}" for n in (*range(10, 20), 21, 20)]
+        assert counts(html)["00-Conception"] == "12"
+        assert links(html)["00-Conception"] == ("/", "Show 5 only")
+
+    def test_the_link_keeps_the_filters_and_the_other_columns(self, root):
+        many_tasks(root, "00-Conception", range(10, 20))
+        many_tasks(root, "02-Ready", range(30, 40))
+        client = self.app(root, column_limit=3)
+        html = client.get("/?priority=high&type=bug&all=02-Ready&all=nonsense").get_data(as_text=True)
+        assert counts(html)["00-Conception"] == "3 of 10" and counts(html)["02-Ready"] == "10"
+        assert links(html)["00-Conception"][0] == "/?type=bug&priority=high&all=00-Conception&all=02-Ready"
+        assert links(html)["02-Ready"] == ("/?type=bug&priority=high", "Show 3 only")
+
+    def test_a_task_that_waits_on_you_is_never_left_out(self, root):
+        many_tasks(root, "00-Conception", range(10, 20), {19: ("priority: high", "priority: low")})
+        path = root / "00-Conception" / "T019-task-19.md"
+        path.write_bytes(path.read_bytes().replace(b"waiting_on: null ", b"waiting_on: user ").replace(
+            "(answered 2026-10-02, user): Which one? → this".encode(), b"(open, for user): Which one?"))
+        html = self.app(root, column_limit=3).get("/").get_data(as_text=True)
+        assert [i for i in cards(html) if i >= "T010"] == ["T010", "T011", "T019"]
+        assert "waiting on you" in cards(html)["T019"]
+
+    def test_a_broken_file_is_never_left_out(self, root):
+        many_tasks(root, "00-Conception", range(10, 20))
+        (root / "00-Conception" / "T099-broken.md").write_text("no header\n", encoding="utf-8")
+        html = self.app(root, column_limit=3).get("/").get_data(as_text=True)
+        assert list(cards(html))[:3] == ["T010", "T011", "T099-broken.md"]
+
+    def test_more_waiting_tasks_than_the_limit_are_all_shown(self, root):
+        many_tasks(root, "00-Conception", range(10, 16))
+        for number in (11, 12, 13, 14):
+            path = root / "00-Conception" / f"T{number:03d}-task-{number}.md"
+            path.write_bytes(path.read_bytes().replace(b"waiting_on: null ", b"waiting_on: user ").replace(
+                "(answered 2026-10-02, user): Which one? → this".encode(), b"(open, for user): Which one?"))
+        html = self.app(root, column_limit=2).get("/").get_data(as_text=True)
+        assert [i for i in cards(html) if i >= "T010"] == ["T011", "T012", "T013", "T014"]
+        assert counts(html)["00-Conception"] == "4 of 6" and links(html)["00-Conception"][1] == "Show all 6"
+
+    def test_a_final_state_shows_its_newest_tasks_first(self, root):
+        many_tasks(root, "07-Done", range(10, 16), {
+            10: ("updated: 2026-10-02", "updated: 2026-11-30"), 12: ("updated: 2026-10-02", "updated: 2026-12-01"),
+            13: ("updated: 2026-10-02", "updated: not a date"),
+            15: ("priority: high", "priority: low")})
+        client = self.app(root, column_limit=3)
+        html = client.get("/").get_data(as_text=True)
+        assert [i for i in cards(html) if i >= "T010"] == ["T012", "T010", "T015"]
+        html = client.get("/?all=07-Done").get_data(as_text=True)
+        assert [i for i in cards(html) if i >= "T010"] == ["T012", "T010", "T015", "T014", "T011", "T013"]
+
+    def test_ids_are_ordered_by_their_number(self, root):
+        """T999 before T1000 (as text it is the other way round), in a final state the higher number first."""
+        for state in ("00-Conception", "07-Done"):
+            for number in (998, 1000, 999, 1001):
+                text = TASK.replace("T001", f"T{number}").replace("waiting_on: user ", "waiting_on: null ").replace(
+                    "(open, for user): Which one?", "(answered 2026-10-02, user): Which one? → this").replace(
+                    "(open, for supervisor): Internal?", "(answered 2026-10-02, supervisor): Internal? → no")
+                n = number if state == "00-Conception" else number + 1000
+                (root / state / f"T{n}-task.md").write_bytes(text.replace(f"T{number}", f"T{n}").encode())
+        html = self.app(root).get("/").get_data(as_text=True)
+        assert [i for i in cards(html) if len(i) == 4 and i > "T900" or len(i) == 5] == [
+            "T998", "T999", "T1000", "T1001", "T2001", "T2000", "T1999", "T1998"]
+
+    def test_no_limit(self, root):
+        many_tasks(root, "00-Conception", range(10, 80))
+        html = self.app(root, column_limit=0).get("/").get_data(as_text=True)
+        assert counts(html)["00-Conception"] == "70" and not links(html)
+
+    def test_the_limit_applies_to_what_a_search_finds(self, root):
+        many_tasks(root, "00-Conception", range(10, 20))
+        many_tasks(root, "00-Conception", range(20, 24), {n: ("Something.", "Elsewhere.") for n in range(20, 24)})
+        client = self.app(root, column_limit=4)
+        html = client.get("/?q=something").get_data(as_text=True)
+        assert [i for i in cards(html) if i >= "T010"] == ["T010", "T011", "T012", "T013"]
+        assert counts(html)["00-Conception"] == "4 of 14"
+        assert links(html)["00-Conception"] == ("/?all=00-Conception", "Show all 10 found")
+        html = client.get("/?q=elsewhere").get_data(as_text=True)
+        assert counts(html)["00-Conception"] == "4 of 14" and "00-Conception" not in links(html)
+
+    def test_a_task_beyond_the_limit_is_still_found_and_opened(self, root):
+        many_tasks(root, "00-Conception", range(10, 30))
+        client = self.app(root, column_limit=3)
+        assert "T029" not in cards(client.get("/").get_data(as_text=True))
+        assert found(client, "t029") == ["T029"]
+        assert client.get("/api/locate?q=29").get_json()["id"] == "T029"
+        assert client.get("/task/public/00-Conception/T029-task-29.md").status_code == 200
 
 
 class TestSearchText:
@@ -1596,8 +1815,7 @@ class TestExternalTicketOnTheBoard:
         html = self.board(root, "PROJ-123").get("/").get_data(as_text=True)
         by_id = cards(html)
         assert "<span>PROJ-123</span>" in by_id["T001"] and "PROJ-123" not in by_id["T002"]
-        texts = card_search_texts(html)
-        assert "proj-123" in texts["T001"].split() and "proj-123" not in texts["T002"].split()
+        assert found(self.board(root, "PROJ-123"), "proj-123") == ["T001"]
 
     def test_the_card_shows_the_key_of_an_address(self, root):
         html = self.board(root, "https://tracker.example/browse/PROJ-123").get("/").get_data(as_text=True)

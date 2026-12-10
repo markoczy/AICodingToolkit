@@ -62,8 +62,9 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
+from .cache import TaskCache
 from .config import BOARD_DIR, board_id, log_dir
-from .model import FILE_PATTERN, effective_owner, load_tasks, waits_on_person
+from .model import FILE_PATTERN, effective_owner, waits_on_person
 from .update import FAILURES_TO_WAKE, Updater
 from .vcs import backend
 from .web.options import question_texts
@@ -89,6 +90,8 @@ WAKE_FILE = "wake-now.json"
 QUESTION_CHARS = 160
 ANSWER_CHARS = 300
 BLOCK_INDENT = " " * 8
+# The watcher loads every task at every poll; only the files that changed since the last one are parsed again.
+_CACHE = TaskCache()
 
 
 def wake_kinds(person: str | None) -> frozenset:
@@ -233,23 +236,30 @@ def start_board(config: dict, no_update: bool = False, commits: bool = False) ->
 
 
 def _tasks(config: dict):
+    """(source, task entry) of every task file of every source. The entries are the cache's: read only."""
     for source in config["sources"]:
         try:
-            board = load_tasks(source["root_path"])
+            board = _CACHE.load(source["root_path"])
         except OSError:
             continue
         for task in board["tasks"]:
             yield source, task
 
 
+def _board_lines(task: dict) -> list[str]:
+    """The Log lines of a task that the web board wrote (BOARD_LINE), stripped."""
+    lines = (line.strip() for line in task["sections"].get("Log", "").split("\n"))
+    return [line for line in lines if BOARD_LINE.match(line)]
+
+
 def snapshot(config: dict) -> set[tuple[str, str, str]]:
-    """(source, task id, log line) of every Log line the web board wrote (BOARD_LINE)."""
+    """(source, task id, log line) of every Log line the web board wrote (BOARD_LINE). It runs at every poll,
+    so a task's lines are kept with its cache entry."""
     lines: set[tuple[str, str, str]] = set()
     for source, task in _tasks(config):
         task_id = str(task["header"].get("id") or task["file"])
-        for line in task["sections"].get("Log", "").split("\n"):
-            if BOARD_LINE.match(line.strip()):
-                lines.add((source["name"], task_id, line.strip()))
+        for line in _CACHE.memo(task, "board_lines", _board_lines):
+            lines.add((source["name"], task_id, line))
     return lines
 
 

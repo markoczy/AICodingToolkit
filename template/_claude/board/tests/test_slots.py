@@ -17,7 +17,10 @@ from taskboard.config import BoardConfigError, validate_board_config
 from taskboard.model import STATES
 
 TB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tb.py")
-RESOURCES = {"suite": {"slots": 1, "command": f'"{sys.executable}" -c "print(41 + 1)"'},
+# What the suite's command prints. Nothing else prints it: not the command's own text, and not a time, a
+# process id or a temporary path in a message (a number such as 42 turns up in all three).
+RAN = "ranranran"
+RESOURCES = {"suite": {"slots": 1, "command": f'"{sys.executable}" -c "print(\'ran\' * 3)"'},
              "replay": {"slots": 2, "min_free_mb": 100}}
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 
@@ -235,7 +238,7 @@ class TestRun:
     def test_the_configured_command_runs_and_is_recorded(self, git_repo, capfd):
         assert tb(git_repo, "run", "--by", "executor T001", "suite") == 0
         out, err = capfd.readouterr()
-        assert "42" in out
+        assert RAN in out
         assert f"tb run suite: exit 0 after 0m00s on {head_of(git_repo)}, clean; recorded" in err
         run, = slots.read_runs(slots.slots_dir())
         assert (run["resource"], run["exit"], run["by"], run["dirty"]) == ("suite", 0, "executor T001", False)
@@ -268,7 +271,7 @@ class TestRun:
             assert tb(git_repo, "run", "--by", "reviewer T002", "suite") == slots.BUSY_EXIT
             out = capfd.readouterr().out
             assert "BUSY: suite 1/1 in use, held by executor T003 (pid " in out and "Nothing was run" in out
-            assert "42" not in out and slots.read_runs(slots.slots_dir()) == []
+            assert RAN not in out and slots.read_runs(slots.slots_dir()) == []
         finally:
             holder.terminate()
             holder.wait(timeout=20)
@@ -345,7 +348,7 @@ class TestRun:
         monkeypatch.setenv("TB_SLOTS_DIR", str(tmp_path / "file" / "sub"))
         assert tb(git_repo, "run", "suite") == 1
         out, err = capfd.readouterr()
-        assert "TB_SLOTS_DIR" in err and "42" not in out
+        assert "TB_SLOTS_DIR" in err and RAN not in out
 
 
 class TestSlotsCommand:

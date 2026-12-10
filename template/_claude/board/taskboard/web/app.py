@@ -14,11 +14,12 @@ from datetime import date
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory, url_for
 from markupsafe import Markup, escape
 
+from ..cache import TaskCache
 from ..commit import write_and_commit
 from ..config import board_id, host_allowed, schema_of
 from ..idle import Activity
-from ..model import (FILE_PATTERN, STATES, check_tasks, effective_owner, is_ticket, load_tasks, parse_task,
-                     task_ids, ticket_label, ticket_link, waits_on_person)
+from ..model import (FILE_PATTERN, ID_PATTERN, STATES, check_tasks, effective_owner, is_date, is_ticket,
+                     parse_task, task_ids, ticket_label, ticket_link, waits_on_person)
 from ..store import (apply_edit, content_hash, find_task_files, find_task_id, main_branch_block,
                      task_file_path)
 from ..textedit import MAX_INPUT_LENGTH, EditError, ForbiddenError, add_note, answer_question
@@ -34,6 +35,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PRIORITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 # The executor and the reviewer work from the task file while it is in these states; user input waits.
 LOCKED_STATES = {"03-Implementation", "04-CodeReview"}
+# The states nothing leaves by itself: their columns show the newest tasks first.
+FINAL_STATES = (STATES[-2], STATES[-1])
+# The longest search the board takes (`?q=`); what is beyond it is ignored.
+MAX_QUERY_LENGTH = 200
 # A plan file name in plans_dir (no folders, no dot files).
 PLAN_FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 # What the search field opens directly on Enter: a task number with or without its prefix (`123`, `T123`, `t051`).
@@ -110,17 +115,67 @@ def _card(source: dict, task: dict) -> dict:
         "ticket": ticket_label(header["external_ticket"]) if is_ticket(header.get("external_ticket")) else None,
         "last_log": _last_log_line(task),
         "broken": bool(task["errors"]) or not header,
-        "search": search_text(task),
     }
 
 
-def _load_sources(config: dict) -> dict[str, tuple[dict, list[str]]]:
-    """Every source's load_tasks() result and its check problems (ids of all sources count as known)."""
+def query_words(query: str) -> list[str]:
+    """The words of a search: lowercased, split at whitespace. A card matches when every word occurs in its
+    search_text()."""
+    return query[:MAX_QUERY_LENGTH].lower().split()
+
+
+def _entry(source: dict, task: dict, waiting_me: bool) -> dict:
+    """What sorting and limiting a column needs of a task; its card (_card) is made only when it is shown."""
+    header = task["header"]
+    return {"source": source, "task": task, "id": str(header.get("id") or task["file"]),
+            "priority": header.get("priority"), "updated": header.get("updated"), "waiting_me": waiting_me,
+            "broken": bool(task["errors"]) or not header}
+
+
+def _id_order(task_id: str) -> tuple:
+    """Sort key of a task id: by prefix, then by number (T999 before T1000); what is no id (a broken file is
+    shown by its file name) by its text."""
+    m = ID_PATTERN.match(task_id)
+    return (m.group(1), int(m.group(2)), "") if m else (task_id, 0, task_id)
+
+
+def _by_priority(entry: dict) -> tuple:
+    return (PRIORITY_ORDER.get(str(entry["priority"]), 3), _id_order(entry["id"]))
+
+
+def _newest_first(entry: dict) -> tuple:
+    """Sort key (reversed) of a final state's column: by `updated`, newest first, a task without a date last;
+    then by id, highest first."""
+    return (entry["updated"] if is_date(entry["updated"]) else "", _id_order(entry["id"]))
+
+
+def limit_entries(entries: list[dict], limit: int) -> list[dict]:
+    """
+    What a column shows of its sorted entries: all of them without a limit (0) or up to it; else the first
+    `limit`, where a task that waits on this board's person or is broken is always among them (those are what
+    the board is opened for; when they alone exceed the limit, all of them and nothing else).
+    """
+    if not limit or len(entries) <= limit:
+        return entries
+    free = limit - sum(1 for e in entries if e["waiting_me"] or e["broken"])
+    shown = []
+    for entry in entries:
+        if entry["waiting_me"] or entry["broken"]:
+            shown.append(entry)
+        elif free > 0:
+            shown.append(entry)
+            free -= 1
+    return shown
+
+
+def _load_sources(config: dict, cache: TaskCache) -> dict[str, tuple[dict, list[str]]]:
+    """Every source's load_tasks() result and its check problems (ids of all sources count as known). The task
+    entries come from the cache: they are shared and must not be changed."""
     loaded: dict[str, dict] = {}
     failed: dict[str, str] = {}
     for source in config["sources"]:
         try:
-            loaded[source["name"]] = load_tasks(source["root_path"])
+            loaded[source["name"]] = cache.load(source["root_path"])
         except OSError as exc:
             failed[source["name"]] = f"cannot read the folder: {exc}"
     known = set().union(*(task_ids(b) for b in loaded.values())) if loaded else set()
@@ -192,6 +247,8 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
     sources = {s["name"]: s for s in config["sources"]}
     token = secrets.token_urlsafe(32)
     refresh_ms = int(config["refresh_seconds"] * 1000)
+    # One cache per app: every page loads the whole board, and only changed files are parsed again.
+    cache = TaskCache()
 
     app.config["MAX_CONTENT_LENGTH"] = MAX_REQUEST_BYTES
     app.jinja_env.globals["board_title"] = config["title"]
@@ -319,7 +376,7 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
             error = error or f"The file is not UTF-8: {exc}"
         rel = f"{state}/{file_name}"
         task = parse_task(text, state, file_name, rel, read_error=error)
-        _, source_problems = _load_sources(config)[source_name]
+        _, source_problems = _load_sources(config, cache)[source_name]
         body = ""
         if text is not None:
             normalized = text.replace("\r\n", "\n")
@@ -367,37 +424,75 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
         # "me" (`user` is the old spelling of the checkbox) or "everyone"; anything else is no filter.
         selected_waiting = {"me": "me", "user": "me", "everyone": "everyone"}.get(request.args.get("waiting", ""), "")
         me = current_person() if people else ""
-        columns = {state: [] for state in STATES}
+        query = request.args.get("q", "")
+        words = query_words(query)
+        # The columns shown in full (`?all=<state>`, once per column); every other one up to column_limit.
+        expanded = [state for state in STATES if state in request.args.getlist("all")]
+        limit = config["column_limit"]
+        # Per state: the tasks the filters and the search leave, and how many the filters alone leave (the
+        # number the column's header compares with).
+        found: dict[str, list[dict]] = {state: [] for state in STATES}
+        totals = dict.fromkeys(STATES, 0)
         problems: list[str] = []
-        everything = _load_sources(config)
+        everything = _load_sources(config, cache)
         for source in config["sources"]:
             loaded, source_problems = everything[source["name"]]
             problems += [f"{source['name']}: {p}" for p in source_problems]
             if selected_source and source["name"] != selected_source:
                 continue
             for task in loaded["tasks"]:
-                card = _card(source, task)
-                card["waiting_me"] = waits_on_me(task, me)
-                if selected_priority and card["priority"] != selected_priority:
+                header = task["header"]
+                waiting_me = waits_on_me(task, me)
+                if selected_priority and header.get("priority") != selected_priority:
                     continue
-                if selected_type and card["type"] != selected_type:
+                if selected_type and header.get("type") != selected_type:
                     continue
-                if selected_owner and effective_owner(task["header"], default_owner) != selected_owner:
+                if selected_owner and effective_owner(header, default_owner) != selected_owner:
                     continue
-                if selected_waiting == "me" and not card["waiting_me"]:
+                if selected_waiting == "me" and not waiting_me:
                     continue
-                if selected_waiting == "everyone" and task["header"].get("waiting_on") != "user":
+                if selected_waiting == "everyone" and header.get("waiting_on") != "user":
                     continue
-                columns[task["state"]].append(card)
-        for cards in columns.values():
-            cards.sort(key=lambda c: (PRIORITY_ORDER.get(str(c["priority"]), 3), c["id"]))
-        for state in unused_states(config.get("types") or [], config.get("type_rules")):
-            if not columns[state]:
-                del columns[state]
+                totals[task["state"]] += 1
+                if words:
+                    text = cache.memo(task, "search", search_text)
+                    if not all(word in text for word in words):
+                        continue
+                found[task["state"]].append(_entry(source, task, waiting_me))
+        hidden_states = [state for state in unused_states(config.get("types") or [], config.get("type_rules"))
+                         if not totals[state]]
+
+        def column_url(state: str, full: bool) -> str:
+            """This page with the column of state shown in full, or up to the limit again. The search is not
+            part of it: the page keeps it (board.js), as it does across a filter change."""
+            states = [s for s in expanded if s != state] + ([state] if full else [])
+            params = {name: value for name, value in (
+                ("source", selected_source), ("type", selected_type), ("priority", selected_priority),
+                ("owner", selected_owner), ("waiting", selected_waiting)) if value}
+            return url_for("board", **params, all=[s for s in STATES if s in states])
+
+        columns = []
+        for state in STATES:
+            if state in hidden_states:
+                continue
+            entries = found[state]
+            if state in FINAL_STATES:
+                entries.sort(key=_newest_first, reverse=True)
+            else:
+                entries.sort(key=_by_priority)
+            full = state in expanded
+            shown = entries if full else limit_entries(entries, limit)
+            columns.append({
+                "state": state, "total": totals[state], "found": len(entries),
+                "cards": [{**_card(e["source"], e["task"]), "waiting_me": e["waiting_me"]} for e in shown],
+                "more_url": column_url(state, True) if len(shown) < len(entries) else None,
+                "less_url": column_url(state, False) if full and limit and len(entries) > limit else None,
+            })
         return render_template(
             "board.html", columns=columns, problems=problems, sources=config["sources"],
             selected_source=selected_source, selected_priority=selected_priority, selected_owner=selected_owner,
-            types=types, selected_type=selected_type,
+            types=types, selected_type=selected_type, searching=bool(words), column_limit=limit,
+            max_query=MAX_QUERY_LENGTH,
             selected_waiting=selected_waiting, refresh_ms=refresh_ms, fingerprint=fingerprint(config["sources"]),
             mode="board")
 

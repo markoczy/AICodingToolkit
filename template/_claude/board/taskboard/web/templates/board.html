@@ -48,11 +48,12 @@
   <noscript><button type="submit" class="tb-btn">Apply</button></noscript>
 </form>
 {# Outside the filters form (it has no name either), so a filter change never sends the search text; the
-   query is kept in sessionStorage instead. Outside #board-live, so the live refresh never replaces it. #}
+   query is kept in sessionStorage instead, and board.js fetches the board with it (`?q=`): the server searches.
+   Outside #board-live, so the live refresh never replaces it. #}
 <div class="search" hidden>
   <input type="search" id="search" aria-label="Search tasks" placeholder="Search id, title and text"
          title="A task number (123 or T123) and Enter opens the task" data-locate-url="{{ url_for('api_locate') }}"
-         autocomplete="off" spellcheck="false">
+         maxlength="{{ max_query }}" autocomplete="off" spellcheck="false">
 </div>
 {% endblock %}
 {% block content %}
@@ -64,12 +65,15 @@
 </section>
 {% endif %}
 <div class="board">
-  {% for state, cards in columns.items() %}
+  {# A column shows up to column_limit cards (all of them with ?all=<state>); its count is "shown of all" when
+     the limit or the search leaves some out. #}
+  {% for col in columns %}
+  {% set state = col.state %}
   <section class="column" data-state="{{ state }}">
-    <h2>{{ state }} <span class="count">{{ cards|length }}</span></h2>
-    {% for c in cards %}
+    <h2>{{ state }} <span class="count">{% if col.cards|length != col.total %}{{ col.cards|length }} of {% endif %}{{ col.total }}</span></h2>
+    {% for c in col.cards %}
     <a class="card prio-{{ c.priority or 'none' }}{% if c.broken %} broken{% endif %}{% if c.waiting_me %} waiting-user{% endif %}"
-       data-search="{{ c.search }}" href="{{ url_for('task', source_name=c.source, state=c.state, file_name=c.file) }}">
+       href="{{ url_for('task', source_name=c.source, state=c.state, file_name=c.file) }}">
       <div class="card-head">
         <span class="id">{{ c.id }}</span>
         {% if c.broken %}<span class="tb-badge tb-badge-error">broken</span>{% endif %}
@@ -89,6 +93,11 @@
       {% if c.last_log %}<div class="log">{{ c.last_log }}</div>{% endif %}
     </a>
     {% endfor %}
+    {% if col.more_url %}
+    <a class="more" href="{{ col.more_url }}">Show all {{ col.found }}{% if searching %} found{% endif %}</a>
+    {% elif col.less_url %}
+    <a class="more" href="{{ col.less_url }}">Show {{ column_limit }} only</a>
+    {% endif %}
   </section>
   {% endfor %}
 </div>

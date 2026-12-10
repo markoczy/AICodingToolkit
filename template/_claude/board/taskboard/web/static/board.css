@@ -78,6 +78,17 @@
   color: var(--tb-text-muted);
   overflow-wrap: anywhere;
 }
+/* Below a column's cards when it shows fewer than it has: "Show all <n>" (or back to the limit) */
+.more {
+  display: block;
+  padding: var(--tb-space-2);
+  border: 1px dashed var(--tb-border);
+  border-radius: var(--tb-radius-sm);
+  text-align: center;
+  font-size: var(--tb-text-sm);
+}
+/* While a search is on its way to the server */
+.board-live.pending .board { opacity: 0.6; }
 
 /* Keyword search in the header (shown by board.js): from 960px at the right end of the header row, taking the
    free space up to a maximum (brand, filters and a 14rem search fit in one row from about 820px); on a narrower
@@ -87,7 +98,6 @@
 @media (min-width: 960px) {
   .search { flex: 1 1 14rem; max-width: 32rem; margin-left: auto; }
 }
-.card[hidden] { display: none; }
 
 /* Phone width: the columns stack and the page scrolls */
 @media (max-width: 719px) {

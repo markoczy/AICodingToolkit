@@ -99,6 +99,9 @@ Variants your answers generate:
 - Filters for type, priority, owner and "Waiting on: me / everyone" (and for the source, on a board with
   several task folders), and a search over id, title, external ticket and text. A task number and Enter opens
   that task.
+- A board with thousands of tasks stays fast: a column shows its first 50 cards (`column_limit` in
+  `board.json`) with "Show all" below them, the finished states show their newest tasks first, and a task that
+  waits on you is never left out. The search always covers every task.
 - The **waiting on you** badge marks the tasks with an open question for you.
 - **Wake the supervisor now** ends the watcher's wait at once, when you do not want to wait for its batch.
 - A read-only reader for the plans, and a sun/moon switch between the dark and the light theme.

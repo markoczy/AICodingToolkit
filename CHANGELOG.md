@@ -7,6 +7,48 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.9.0 - 2026-12-10
+
+The web board and the watcher stay fast on a board with thousands of tasks. Nothing is archived or moved: every
+task file stays where it is, and the views show less at once.
+
+- **Column limit.** A column of the web board shows its first 50 cards; its header then reads `50 of 550` and
+  "Show all 550" below the cards opens it in full (`?all=<state>`). The two final states, `07-Done` and
+  `08-Dropped`, show their newest tasks first (by `updated`) instead of by priority. A task that waits on the
+  board's person and a file the board can't read are never left out. The new key `column_limit` in `board.json`
+  sets the number; `0` shows every card as before.
+- **Search on the server.** The cards no longer carry their task's text. The page fetches the board with the
+  search text a moment after the last keystroke, and the server searches every task of every state, whatever the
+  columns show. The rule is unchanged: every word must occur, as part of a word, in any case, in the id, title,
+  owner, external ticket or text.
+- **Parse cache.** The web board and the watcher keep the parsed task files between loads and parse a file
+  again only when its size, modification time or file number changed; a file written in the last seconds is
+  always read again. Writes never use the cache: they read the file and compare its hash as before. The command
+  line tool does not use it.
+- **Order by task number.** Cards are ordered by the number of their id, so `T999` comes before `T1000`.
+- Measured on a board of 2,000 tasks: the board page takes 0.07 s instead of 0.5 s and is 0.1 MB instead of
+  4.6 MB, a task page 0.06 s instead of 0.3 s, and an idle poll of the watcher 0.02 s instead of 0.28 s.
+- Tests only: a slots test looked for the text `42` in a message that also holds a time, a process id and a
+  temporary path, and failed whenever one of them contained it. It now looks for a text nothing else prints.
+
+**For the agents**
+
+- Nothing changes in what agents do: every `tb` command and its output are as before, and `tb board`, `tb show`
+  and the check still cover every task.
+- Supervisor and coordinators, when the user misses a task on the web board: a long column shows its first 50
+  cards; the search, a task number and Enter, or "Show all" find the rest.
+
+**Upgrade steps**
+
+- Restart a running web board and the watcher, so that both run the new code (stop the watcher's background
+  command and start it again as the `board-watch` skill describes; a board started by hand: `tb serve` again).
+- Optional, with the user: `"column_limit": <n>` in `.claude/board/board.json` for another number of cards per
+  column, `0` for no limit.
+
+**Settings**
+
+- None in the answers. `column_limit` in `board.json`, default: 50.
+
 ## 1.8.0 - 2026-12-09
 
 Four small changes to the task board.

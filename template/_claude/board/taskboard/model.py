@@ -12,7 +12,7 @@ Neither raises for a malformed file; problems are reported as text.
 import os
 import re
 from datetime import date
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
 STATES = [
@@ -253,7 +253,18 @@ def parse_task(text: str | None, state: str, name: str, path: str, read_error: s
     }
 
 
-def load_tasks(tasks_dir: str) -> dict:
+def read_task_file(path: str, state: str, name: str, rel_path: str) -> dict:
+    """The load_tasks() entry of the task file at path; a file that can't be read or decoded gets the reason in
+    its "errors"."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except (OSError, UnicodeDecodeError) as exc:
+        return parse_task(None, state, name, rel_path, read_error=f"cannot read file: {exc}")
+    return parse_task(text, state, name, rel_path)
+
+
+def load_tasks(tasks_dir: str, read: Callable[[str, str, str, str], dict] = read_task_file) -> dict:
     """
     Read every task file under the state folders of tasks_dir.
 
@@ -264,6 +275,8 @@ def load_tasks(tasks_dir: str) -> dict:
     "header_raw" holds each header value as written (comment removed, quotes kept). Files directly in
     tasks_dir (README.md), hidden files (`.gitkeep`, temporary files) and subfolders of a state folder are
     ignored. A file that can't be read or decoded still gets an entry, with the reason in its "errors".
+    read(path, state, file name, path relative to tasks_dir) makes one entry; cache.TaskCache passes its own,
+    which parses a file again only when it changed.
     """
     tasks: list[dict] = []
     errors: list[str] = []
@@ -280,14 +293,7 @@ def load_tasks(tasks_dir: str) -> dict:
             path = os.path.join(folder, name)
             if name.startswith(".") or os.path.isdir(path):
                 continue
-            rel_path = os.path.relpath(path, tasks_dir).replace(os.sep, "/")
-            try:
-                with open(path, encoding="utf-8") as f:
-                    text = f.read()
-            except (OSError, UnicodeDecodeError) as exc:
-                tasks.append(parse_task(None, state, name, rel_path, read_error=f"cannot read file: {exc}"))
-            else:
-                tasks.append(parse_task(text, state, name, rel_path))
+            tasks.append(read(path, state, name, f"{state}/{name}"))
     return {"states": list(STATES), "tasks": tasks, "errors": errors}
 
 

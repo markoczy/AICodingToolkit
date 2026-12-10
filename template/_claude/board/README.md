@@ -101,6 +101,7 @@ Plain JSON; keys starting with `_` are ignored (use them for comments). Paths ar
 | `default_owner` | none | the person a task's `owner: null` means (`"Alex"`); must be one of `people`. Without it `null` means unowned and the owner filters have no default person |
 | `host`, `port` | `127.0.0.1`, `5070` | web board address; `host` is loopback only (no authentication; `allowed_hosts` in `local.json` opens the board to the network, see there); `tb serve --port N` / `tb watch --port N` override the port |
 | `refresh_seconds` | `5` | how often the web board checks for file changes |
+| `column_limit` | `50` | how many cards a column of the web board shows before its "Show all" link; `0` shows every card. The search and `tb` always cover every task |
 | `ticket_url` | - | where a task's `external_ticket` key is found on the web, with `{ticket}` in place of the key: `"https://tracker.example/browse/{ticket}"` (http or https, the placeholder once). The task page then links the key, and `tb show` prints the address; without it a key is shown as text. A ticket that is itself a web address is linked as it is |
 | `resources` | `{}` | the commands that are heavy on the machine, run through `tb run <name>` (see Slots for heavy commands): `{"suite": {"slots": 1, "command": "python -m pytest -q", "min_free_mb": 3000}}`. `slots` (default `1`, 1 to 64): how many of its commands run at once on a machine; `command` (optional): what `tb run <name>` runs without a command of its own, through the shell; `min_free_mb` (default `0` = no floor): the free memory a run needs to start. Names are lowercase words |
 | `watch.quiet_seconds` | `120` | the watcher reports after this long without further input |
@@ -218,9 +219,22 @@ board starts: stop a running board (or let it stop by its idle exit) after chang
 `tb serve` (or `tb watch`, which starts it) -> http://127.0.0.1:5070/. One column per state (each scrolls on a
 wide window; stacked on a phone), filters (type, priority, owner, "Waiting on: me / everyone", and the source on a
 board with several task folders), a keyword search (id,
-title, owner, external ticket, text; a task number such as `123` or `T123` and Enter opens that task directly), the check's problems, and a page per task that follows the task when it moves. Cards of
+title, owner, external ticket, text; a task number such as `123` or `T123` and Enter opens that task directly), the check's problems, and a page per task that follows the task when it moves.
+
+A board stays usable with thousands of tasks because a page shows only part of them. A column shows its first
+`column_limit` cards (50) in its order: by priority, then by task number; the two final states, `07-Done` and
+`08-Dropped`, show the newest first (by `updated`). The header then reads `50 of 550`, and "Show all 550" below
+the cards opens the column in full (`?all=<state>` in the address, once per column; "Show 50 only" goes back). A
+task that waits on you and a file the board can't read are never left out. The search runs on the server over
+every task of every state, whatever the columns show: the page fetches the board with the search text a moment
+after the last keystroke, every word must occur (as part of a word, in any case), and the count reads `2 of 550`.
+The search text is kept for the browser tab, not in the address; `/?q=<words>` works as a link. The board reads
+the task files through a cache (`cache.py`): a file is parsed again only when its size, modification time or file
+number changed, and a file written in the last seconds is always read again. Writes never use the cache.
+
+Cards of
 tasks with an owner show `owner <name>`, cards of tasks with an `external_ticket` its key (of a web address the
-last part of its path); the task page links the ticket (`ticket_url`, or the ticket's own address). the task page shows the owner after its path (`owner Alex (default)`
+last part of its path); the task page links the ticket (`ticket_url`, or the ticket's own address). The task page shows the owner after its path (`owner Alex (default)`
 for `null`). The owner filter (with `people` only) uses the effective owner, so choosing the `default_owner`
 includes the `null` tasks. The "Waiting on" dropdown (`-`, `me`, `everyone`; the choice is kept per browser in localStorage) and the
 "waiting on you" badge: `me` is per person: with `people` configured and `tb me` set, a task waits on them when
@@ -567,6 +581,7 @@ Who ends when (no process outlives its session for long, and the port is free ag
   .gitignore          local.json, log/, .pytest_cache/, __pycache__/ (git boards)
   taskboard/
     model.py          parsing and the consistency check (plain data, reusable by any front end)
+    cache.py          parsed task files kept between loads (web board and watcher): only changed files are parsed
     textedit.py       pure text edits (answer, ask, log, set, owner transfer and migration, sections, new file)
     store.py          guarded atomic writes, the main-line guard and the versioned move (through the backend)
     workflow.py       allowed moves, preconditions, waiting_on per state

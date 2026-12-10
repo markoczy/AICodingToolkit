@@ -3,10 +3,11 @@
 // the task by its id (so a task moved to another state is followed there), swaps the read-only parts and keeps
 // every answer or note form that holds text or has the focus as it is (text, cursor, focus), giving it the new
 // version hash; a kept form whose question is gone stays with a note and can't be sent. When a page fetch fails,
-// the page retries only after a pause instead of on every poll. The keyword search filters the cards in place:
-// every word of the query must occur (case-insensitive) in a card's data-search text, which the server builds
-// from the task's id, title and sections; Enter on a task number (123 or T123) opens that task, wherever it is and
-// whatever the filters show. The plan view has nothing to refresh. The header's sun/moon switch changes
+// the page retries only after a pause instead of on every poll. The keyword search runs on the server: the board
+// is fetched with the search text (`q`) a moment after the last keystroke and swapped in like a refresh; every
+// word must occur (case-insensitive) in a task's id, title, owner, external ticket or text. The text is kept
+// for the browser tab (sessionStorage), not in the address. Enter on a task number (123 or T123) opens that task,
+// wherever it is and whatever the filters show. The plan view has nothing to refresh. The header's sun/moon switch changes
 // between the dark and the light theme and keeps the choice in localStorage (base.html applies it on load).
 (function () {
   var body = document.body;
@@ -17,28 +18,20 @@
   var notice = document.getElementById("changed");
   var noticeKind = null;
   var SEARCH_KEY = "taskBoardSearch";
+  var SEARCH_DELAY_MS = 250;
   var RETRY_MS = 60000;
   var failed = null;
   var retryAt = 0;
+  // The number of the latest fetch of the board: the answer to an older one is dropped.
+  var fetches = 0;
+  var searchTimer = null;
 
-  function queryWords() {
-    return search ? search.value.toLowerCase().split(/\s+/).filter(function (w) { return w; }) : [];
-  }
-
-  function applySearch() {
-    var words = queryWords();
-    document.querySelectorAll(".board .column").forEach(function (column) {
-      var cards = column.querySelectorAll(".card");
-      var shown = 0;
-      cards.forEach(function (card) {
-        var text = card.dataset.search || "";
-        var match = words.every(function (w) { return text.indexOf(w) >= 0; });
-        card.hidden = !match;
-        if (match) { shown += 1; }
-      });
-      var count = column.querySelector(".count");
-      if (count) { count.textContent = words.length ? shown + " of " + cards.length : String(cards.length); }
-    });
+  // The address the board is fetched from: this page with the search text.
+  function liveUrl() {
+    var address = new URL(window.location.href);
+    var query = search ? search.value.trim() : "";
+    if (query) { address.searchParams.set("q", query); } else { address.searchParams.delete("q"); }
+    return address.toString();
   }
 
   function remember() {
@@ -91,12 +84,15 @@
     return new DOMParser().parseFromString(html, "text/html");
   }
 
-  // A refresh resolves to true when the change is handled (known is then up to date) and to false when the
-  // page could not be fetched.
-  function refreshBoard() {
-    return fetch(window.location.href, {cache: "no-store"})
+  // Fetches the board (with the search text) and swaps it in. Resolves to true when the page is up to date
+  // (known too) or a newer fetch took over, and to false when the page could not be fetched. keepScroll: the
+  // columns stay where they are scrolled to (a refresh); a new search shows each column from its top.
+  function fetchBoard(keepScroll) {
+    var mine = ++fetches;
+    return fetch(liveUrl(), {cache: "no-store"})
       .then(function (r) { return r.ok ? r.text() : null; })
       .then(function (html) {
+        if (mine !== fetches) { return true; }
         if (html === null) { return false; }
         var page = parse(html);
         var fresh = page.getElementById("board-live");
@@ -110,15 +106,46 @@
         var board = live.querySelector(".board");
         var boardLeft = board ? board.scrollLeft : 0;
         live.innerHTML = fresh.innerHTML;
-        applySearch();
-        live.querySelectorAll(".column").forEach(function (c) {
-          if (scrolls[c.dataset.state]) { c.scrollTop = scrolls[c.dataset.state]; }
-        });
+        if (keepScroll) {
+          live.querySelectorAll(".column").forEach(function (c) {
+            if (scrolls[c.dataset.state]) { c.scrollTop = scrolls[c.dataset.state]; }
+          });
+        }
         board = live.querySelector(".board");
         if (board) { board.scrollLeft = boardLeft; }
         known = page.body.dataset.fingerprint || known;
         return true;
       });
+  }
+
+  function refreshBoard() {
+    return fetchBoard(true);
+  }
+
+  // The search: the board as the server filters it. While the answer is on its way the board is dimmed; when
+  // the server does not answer, the cards stay as they are and a notice says so.
+  function runSearch() {
+    var live = document.getElementById("board-live");
+    if (!live) { return; }
+    window.clearTimeout(searchTimer);
+    live.classList.add("pending");
+    var mine = fetches + 1;
+    fetchBoard(false).catch(function () { return false; }).then(function (ok) {
+      if (mine !== fetches) { return; }
+      live.classList.remove("pending");
+      if (!ok) {
+        showNotice("search", "The board did not answer, so the cards are not the ones of this search.", "Reload",
+                   window.location.href);
+      } else if (noticeKind === "search") {
+        notice.hidden = true;
+        noticeKind = null;
+      }
+    });
+  }
+
+  function searchSoon() {
+    window.clearTimeout(searchTimer);
+    searchTimer = window.setTimeout(runSearch, SEARCH_DELAY_MS);
   }
 
   function formsOf(root) {
@@ -310,14 +337,19 @@
   }
 
   if (search) {
-    try { search.value = window.sessionStorage.getItem(SEARCH_KEY) || ""; } catch (e) {}
+    // A search in the address (`?q=`, a link someone made) is what the server rendered: it goes into the field.
+    // Otherwise the tab's stored search applies, and the board is fetched with it.
+    var rendered = new URL(window.location.href).searchParams.get("q") || "";
+    var kept = "";
+    try { kept = window.sessionStorage.getItem(SEARCH_KEY) || ""; } catch (e) {}
+    search.value = rendered || kept;
     search.parentElement.hidden = false;
-    search.addEventListener("input", function () { search.setCustomValidity(""); applySearch(); remember(); });
+    search.addEventListener("input", function () { search.setCustomValidity(""); remember(); searchSoon(); });
     search.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { search.value = ""; search.setCustomValidity(""); applySearch(); remember(); }
+      if (e.key === "Escape") { search.value = ""; search.setCustomValidity(""); remember(); runSearch(); }
       if (e.key === "Enter") { openTask(); }
     });
-    applySearch();
+    if (rendered) { remember(); } else if (kept) { runSearch(); }
   }
 
   var filters = document.querySelector("form.filters");

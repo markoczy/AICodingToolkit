@@ -20,7 +20,7 @@ DEFAULT_CONFIG = os.path.join(BOARD_DIR, "board.json")
 
 CONFIG_KEYS = {"title", "repo_root", "vcs", "main_branch", "ownership", "plans_dir", "types", "roles", "host",
                "port", "refresh_seconds", "watch", "sources", "people", "default_owner", "handover", "type_rules",
-               "reload", "resources", "ticket_url"}
+               "reload", "resources", "ticket_url", "column_limit"}
 SOURCE_KEYS = {"name", "root", "prefix", "editable"}
 WATCH_KEYS = {"quiet_seconds", "poll_seconds", "update_seconds", "update_paths", "update_when_dirty",
               "board_idle_minutes", "hold_seconds"}
@@ -48,6 +48,7 @@ DEFAULTS = {
     "host": "127.0.0.1",
     "port": 5070,
     "refresh_seconds": 5,
+    "column_limit": 50,
 }
 WATCH_DEFAULTS = {"quiet_seconds": 120, "poll_seconds": 5, "update_seconds": 60, "update_paths": ["AI"],
                   "update_when_dirty": False, "board_idle_minutes": 15, "hold_seconds": 0}
@@ -438,6 +439,10 @@ def validate_board_config(config: dict, base_dir: str = BOARD_DIR) -> dict:
     refresh = result["refresh_seconds"]
     if not isinstance(refresh, (int, float)) or isinstance(refresh, bool) or refresh < 1:
         raise BoardConfigError(f"refresh_seconds must be a number of at least 1, got {refresh!r}")
+    limit = result["column_limit"]
+    if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
+        raise BoardConfigError("column_limit must be a whole number: the cards a column of the web board shows "
+                               f"before \"show all\" (0: no limit), got {limit!r}")
 
     watch = config.get("watch", {})
     if not isinstance(watch, dict) or set(watch) - WATCH_KEYS:
