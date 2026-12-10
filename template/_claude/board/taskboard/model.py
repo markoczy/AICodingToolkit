@@ -486,29 +486,89 @@ def check_tasks(board: dict, repo_root: str | None = None, schema: dict | None =
     return problems
 
 
-def format_board(board: dict, label: str | None = None, review_field: str = DEFAULT_REVIEW_FIELD) -> str:
-    """The board as text: one block per state, one line per task (a set owner shows as `owner <name>`, a set
-    review field as `PR #77` or `r12`)."""
+def id_order(task_id: str) -> tuple:
+    """Sort key of a task id: by prefix, then by number (T999 before T1000); what is no id by its text."""
+    m = ID_PATTERN.match(task_id)
+    return (m.group(1), int(m.group(2)), "") if m else (task_id, 0, task_id)
+
+
+def file_order(task: dict) -> tuple:
+    """Sort key of a task entry: by the id in its file name (id_order), any other file by its name."""
+    m = FILE_PATTERN.match(task["file"])
+    return id_order(m.group(1)) if m else id_order(task["file"])
+
+
+def search_text(task: dict) -> str:
+    """What a keyword search (the web board's field, `tb find`) matches a task against: id, file name, title,
+    owner, external ticket and the text of every section, lowercased, each whitespace-separated word once (first
+    occurrence order). A query word without whitespace is a substring of the full text exactly when it is a
+    substring of one of these words."""
+    header = task["header"]
+    parts = [str(header.get("id") or ""), task["file"], str(header.get("title") or ""),
+             str(header.get("owner") or ""), str(header.get("external_ticket") or "")]
+    parts += [f"{name} {text}" for name, text in task["sections"].items()]
+    return " ".join(dict.fromkeys(" ".join(parts).lower().split()))
+
+
+def query_words(query: str) -> list[str]:
+    """The words of a search: lowercased, split at whitespace. A task matches when every word occurs in its
+    search_text()."""
+    return query.lower().split()
+
+
+def task_line(task: dict, review_field: str = DEFAULT_REVIEW_FIELD, state: bool = False) -> str:
+    """One task as a line of a listing: id, priority, title and in brackets what is set of owner, waiting on,
+    blocked by and the review field (`PR #77` or `r12`); with state, its state after the id."""
+    h = task["header"]
+    extra = []
+    if h.get("owner"):
+        extra.append(f"owner {h['owner']}")
+    if h.get("waiting_on"):
+        extra.append(f"waiting on {h['waiting_on']}")
+    blocked = h.get("blocked_by")
+    if blocked:
+        items = blocked if isinstance(blocked, list) else [blocked]
+        extra.append("blocked by " + ", ".join(str(b) for b in items))
+    if h.get(review_field):
+        extra.append(f"{REVIEW_LABELS[review_field]}{h[review_field]}")
+    suffix = f"  [{'; '.join(extra)}]" if extra else ""
+    task_id = str(h.get("id", task["file"]))
+    where = f" {task['state']:<17}" if state else ""
+    return f"  {task_id:<6}{where} {str(h.get('priority', '?')):<6} {h.get('title', '')}{suffix}"
+
+
+def format_board(board: dict, label: str | None = None, review_field: str = DEFAULT_REVIEW_FIELD,
+                 state_limit: int = 0, final_counts: bool = False, states: list[str] | None = None) -> str:
+    """
+    The board as text: one block per state, one line per task (task_line), by task number.
+
+    Without further arguments every task of every state. For a board too long to read in full:
+    state_limit: a state lists at most this many tasks, plus every task that waits on someone (`waiting_on`
+    set), and says how many more it has; final_counts: the two final states print their count only; states:
+    only these states, each in full whatever the other two say.
+    """
     out: list[str] = []
     if label:
         out.append(f"== {label} ==")
     for state in board["states"]:
-        tasks = [t for t in board["tasks"] if t["state"] == state]
-        out.append(f"{state} ({len(tasks)})")
+        if states is not None and state not in states:
+            continue
+        tasks = sorted((t for t in board["tasks"] if t["state"] == state), key=file_order)
+        head = f"{state} ({len(tasks)})"
+        if states is None and final_counts and state in STATES[-2:]:
+            out.append(head + (f"  not listed: tb board --state {state}" if tasks else ""))
+            continue
+        out.append(head)
+        free = state_limit if states is None and state_limit else len(tasks)
+        left_out = 0
         for t in tasks:
-            h = t["header"]
-            extra = []
-            if h.get("owner"):
-                extra.append(f"owner {h['owner']}")
-            if h.get("waiting_on"):
-                extra.append(f"waiting on {h['waiting_on']}")
-            blocked = h.get("blocked_by")
-            if blocked:
-                items = blocked if isinstance(blocked, list) else [blocked]
-                extra.append("blocked by " + ", ".join(str(b) for b in items))
-            if h.get(review_field):
-                extra.append(f"{REVIEW_LABELS[review_field]}{h[review_field]}")
-            suffix = f"  [{'; '.join(extra)}]" if extra else ""
-            task_id = str(h.get("id", t["file"]))
-            out.append(f"  {task_id:<6} {str(h.get('priority', '?')):<6} {h.get('title', '')}{suffix}")
+            if t["header"].get("waiting_on"):
+                out.append(task_line(t, review_field))
+            elif free > 0:
+                out.append(task_line(t, review_field))
+                free -= 1
+            else:
+                left_out += 1
+        if left_out:
+            out.append(f"  ... {left_out} more: tb board --state {state}")
     return "\n".join(out)

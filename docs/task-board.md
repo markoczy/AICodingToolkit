@@ -134,8 +134,9 @@ supervisor. While the watcher sleeps, the session costs nothing.
 but it is the fastest way to see what is going on.
 
 ```bash
-tb board                      # every task per state, plus the consistency check
+tb board                      # the tasks per state, plus the consistency check (--all: every task)
 tb board --mine               # only your tasks
+tb find export csv            # the tasks that mention every word, in every state
 tb show T012                  # one task: header, open questions, last log lines, allowed next states
 tb check                      # the consistency check alone; exit 1 on problems
 tb new --title "..." --type bug --priority high --problem "..."

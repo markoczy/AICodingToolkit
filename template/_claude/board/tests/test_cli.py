@@ -6,6 +6,7 @@ board.json is a git board with strict ownership unless a test configures `vcs` /
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 from datetime import date
@@ -1650,7 +1651,7 @@ class TestReviewFieldPerVcs:
         capsys.readouterr()
         assert tb(repo, "show", task_id) == 0
         assert "rev: r12" in capsys.readouterr().out
-        assert tb(repo, "board") == 0
+        assert tb(repo, "board", "--all") == 0  # the task is finished: the short listing only counts it
         assert "[r12]" in capsys.readouterr().out
         assert check(repo) == []
 
@@ -1859,3 +1860,201 @@ class TestBoardCommitsOptIn:
         self.local(repo).write_text(json.dumps({"me": "Alex", "board_commits": "yes"}), encoding="utf-8")
         assert tb(repo, "check") == 2
         assert "board_commits must be true or false" in capsys.readouterr().err
+
+
+def many(repo, state: str, numbers, **changes) -> None:
+    """Task files T<number> in state, copies of a task made with `tb new` (waiting_on null, no question);
+    changes: header values by name, e.g. priority="low", waiting_on="supervisor", title="Other"."""
+    seed = repo / "seed.md"
+    if not seed.exists():
+        assert tb(repo, "new", "--title", "A task", "--type", "bug", "--priority", "high", "--problem", "P") == 0
+        made = max((repo / "AI" / "Tasks").glob("*/T*.md"), key=lambda p: p.stat().st_mtime_ns)
+        seed.write_text(made.read_text(encoding="utf-8"), encoding="utf-8")
+        made.unlink()
+    text = seed.read_text(encoding="utf-8")
+    old_id = re.search(r"^id: (\S+)", text, flags=re.MULTILINE).group(1)
+    for name, value in changes.items():
+        text, count = re.subn(rf"^{name}: .*$", f"{name}: {value}", text, flags=re.MULTILINE)
+        assert count == 1, name
+    for number in numbers:
+        (repo / "AI" / "Tasks" / state / f"T{number:03d}-x.md").write_text(
+            text.replace(f"id: {old_id}", f"id: T{number:03d}"), encoding="utf-8")
+
+
+def listed(out: str) -> list[str]:
+    """The task ids a listing prints, in its order."""
+    return re.findall(r"^  ([A-Z]+\d+) ", out, flags=re.MULTILINE)
+
+
+class TestShortBoard:
+    """`tb board` on a long board: a state is cut after 30 tasks and the final states print their count; the
+    check and the total still cover every task."""
+
+    def test_a_short_board_is_listed_as_before_except_for_the_final_states(self, repo, capsys):
+        many(repo, "00-Conception", [1, 2])
+        many(repo, "03-Implementation", [3])
+        many(repo, "07-Done", [4, 5])
+        capsys.readouterr()
+        assert tb(repo, "board") == 0
+        out = capsys.readouterr().out
+        assert "00-Conception (2)\n  T001   high   A task\n  T002   high   A task\n01-Refinement (0)\n" in out
+        assert "07-Done (2)  not listed: tb board --state 07-Done\n08-Dropped (0)\n" in out
+        assert listed(out) == ["T001", "T002", "T003"] and "5 tasks, no problems." in out
+
+    def test_a_long_state_is_cut_and_says_how_many_more_it_has(self, repo, capsys):
+        many(repo, "00-Conception", range(1, 41))
+        many(repo, "01-Refinement", range(41, 46))
+        capsys.readouterr()
+        assert tb(repo, "board") == 0
+        out = capsys.readouterr().out
+        assert listed(out) == [f"T{n:03d}" for n in (*range(1, 31), *range(41, 46))]
+        assert "  T030   high   A task\n  ... 10 more: tb board --state 00-Conception\n01-Refinement (5)\n" in out
+        assert "00-Conception (40)\n" in out and "45 tasks, no problems." in out
+
+    def test_a_task_that_waits_on_someone_is_always_listed(self, repo, capsys):
+        many(repo, "00-Conception", range(1, 41))
+        many(repo, "00-Conception", [38], waiting_on="supervisor")
+        capsys.readouterr()
+        assert tb(repo, "board", "--limit", "3") == 0
+        out = capsys.readouterr().out
+        assert listed(out) == ["T001", "T002", "T003", "T038"]
+        assert "  T038   high   A task  [waiting on supervisor]\n  ... 36 more: tb board --state 00-Conception" in out
+
+    def test_all_lists_every_task_of_every_state(self, repo, capsys):
+        many(repo, "00-Conception", range(1, 41))
+        many(repo, "07-Done", range(41, 44))
+        many(repo, "08-Dropped", [44])
+        capsys.readouterr()
+        assert tb(repo, "board", "--all") == 0
+        out = capsys.readouterr().out
+        assert listed(out) == [f"T{n:03d}" for n in range(1, 45)]
+        assert "more:" not in out and "not listed" not in out and "07-Done (3)\n  T041" in out
+
+    def test_state_lists_the_named_states_in_full(self, repo, capsys):
+        many(repo, "00-Conception", range(1, 41))
+        many(repo, "07-Done", range(41, 44))
+        many(repo, "08-Dropped", [44])
+        capsys.readouterr()
+        assert tb(repo, "board", "--state", "done") == 0
+        out = capsys.readouterr().out
+        assert listed(out) == ["T041", "T042", "T043"] and out.startswith("07-Done (3)\n")
+        assert "00-Conception" not in out and "44 tasks, no problems." in out
+        assert tb(repo, "board", "--state", "0", "--state", "08-Dropped") == 0
+        out = capsys.readouterr().out
+        assert listed(out) == [f"T{n:03d}" for n in (*range(1, 41), 44)] and "more:" not in out
+
+    def test_limit_0_lists_every_working_state_in_full(self, repo, capsys):
+        many(repo, "00-Conception", range(1, 41))
+        many(repo, "07-Done", [41])
+        capsys.readouterr()
+        assert tb(repo, "board", "--limit", "0") == 0
+        out = capsys.readouterr().out
+        assert listed(out) == [f"T{n:03d}" for n in range(1, 41)] and "07-Done (1)  not listed" in out
+
+    def test_tasks_are_listed_by_their_number(self, repo, capsys):
+        many(repo, "00-Conception", [998, 1000, 999, 1001])
+        capsys.readouterr()
+        assert tb(repo, "board") == 0
+        assert listed(capsys.readouterr().out) == ["T998", "T999", "T1000", "T1001"]
+
+    def test_the_owner_filter_counts_its_own_tasks(self, repo, capsys):
+        with_owners(repo, me="Robin")
+        many(repo, "00-Conception", range(1, 6))
+        many(repo, "00-Conception", range(6, 46), owner="Robin")
+        many(repo, "07-Done", [46, 47], owner="Robin")
+        capsys.readouterr()
+        assert tb(repo, "board", "--mine") == 0
+        out = capsys.readouterr().out
+        assert "00-Conception (40)\n" in out and "  ... 10 more: tb board --state 00-Conception" in out
+        assert listed(out) == [f"T{n:03d}" for n in range(6, 36)] and "07-Done (2)  not listed" in out
+
+    def test_the_check_covers_what_is_not_listed(self, repo, capsys):
+        many(repo, "00-Conception", range(1, 41))
+        many(repo, "07-Done", [41])
+        many(repo, "00-Conception", [40], priority="urgent")
+        many(repo, "07-Done", [41], waiting_on="user")
+        capsys.readouterr()
+        assert tb(repo, "board") == 1
+        err = capsys.readouterr().err
+        assert "T040-x.md: invalid priority 'urgent'" in err and "T041-x.md: waiting_on is 'user'" in err
+
+    def test_wrong_calls(self, repo, capsys):
+        assert tb(repo, "board", "--state", "nowhere") == 1
+        assert "Unknown state 'nowhere'" in capsys.readouterr().err
+        assert tb(repo, "board", "--limit", "-1") == 1
+        assert "--limit must be 0" in capsys.readouterr().err
+        with pytest.raises(SystemExit):
+            tb(repo, "board", "--all", "--state", "done")
+
+
+class TestFind:
+    @pytest.fixture
+    def board(self, repo, capsys):
+        many(repo, "00-Conception", [1], title="Export the weekly report as CSV")
+        many(repo, "01-Refinement", [2], title="Weekly digest", priority="low", waiting_on="supervisor")
+        many(repo, "07-Done", [3], title="CSV import")
+        many(repo, "08-Dropped", [4], title="Export to PDF")
+        path = task_file(repo, "T003")
+        path.write_text(path.read_text(encoding="utf-8").replace("## Problem\nP", "## Problem\nThe yf_trailing_pe field"),
+                        encoding="utf-8")
+        capsys.readouterr()
+        return repo
+
+    def find(self, repo, capsys, *argv) -> str:
+        assert tb(repo, "find", *argv) == 0
+        return capsys.readouterr().out
+
+    def test_every_word_must_occur_in_any_state(self, board, capsys):
+        out = self.find(board, capsys, "export")
+        assert listed(out) == ["T001", "T004"] and "2 of 4 tasks match." in out
+        assert "  T001   00-Conception     high   Export the weekly report as CSV\n" in out
+        assert "  T004   08-Dropped        high   Export to PDF\n" in out
+        assert listed(self.find(board, capsys, "csv", "EXPORT")) == ["T001"]
+        assert listed(self.find(board, capsys, "weekly")) == ["T001", "T002"]
+
+    def test_one_argument_with_several_words_is_several_words(self, board, capsys):
+        assert listed(self.find(board, capsys, "csv export")) == ["T001"]
+
+    def test_it_searches_the_text_and_parts_of_words(self, board, capsys):
+        assert listed(self.find(board, capsys, "trailing_pe")) == ["T003"]
+        assert listed(self.find(board, capsys, "t002")) == ["T002"]
+        assert "[waiting on supervisor]" in self.find(board, capsys, "digest")
+
+    def test_it_is_the_rule_of_the_web_boards_search(self, board, capsys):
+        from taskboard.model import search_text
+        tasks = load_tasks(str(board / "AI" / "Tasks"))["tasks"]
+        for query in ("export", "csv", "a task", "problem", "x.md", "high", "2026", "zzz"):
+            expected = sorted(t["header"]["id"] for t in tasks
+                              if all(word in search_text(t) for word in query.lower().split()))
+            assert sorted(listed(self.find(board, capsys, query))) == expected, query
+
+    def test_no_match(self, board, capsys):
+        assert self.find(board, capsys, "nowhere") == "No task matches (4 searched).\n"
+
+    def test_state_narrows_the_search(self, board, capsys):
+        out = self.find(board, capsys, "export", "--state", "dropped")
+        assert listed(out) == ["T004"] and "1 of 1 tasks match." in out
+        assert listed(self.find(board, capsys, "csv", "--state", "0", "--state", "7")) == ["T001", "T003"]
+
+    def test_the_limit(self, repo, capsys):
+        many(repo, "00-Conception", range(1, 41))
+        capsys.readouterr()
+        out = self.find(repo, capsys, "task")
+        assert listed(out) == [f"T{n:03d}" for n in range(1, 31)]
+        assert "  ... 10 more: add a word, or --limit 0\n\n40 of 40 tasks match." in out
+        assert len(listed(self.find(repo, capsys, "task", "--limit", "0"))) == 40
+        assert len(listed(self.find(repo, capsys, "task", "--limit", "5"))) == 5
+
+    def test_it_changes_nothing_and_needs_no_main_line(self, board, capsys):
+        before = {p: p.read_bytes() for p in (board / "AI" / "Tasks").glob("*/*.md")}
+        self.find(board, capsys, "export")
+        assert before == {p: p.read_bytes() for p in (board / "AI" / "Tasks").glob("*/*.md")}
+
+    def test_wrong_calls(self, board, capsys):
+        assert tb(board, "find", "  ") == 1
+        assert "at least one word" in capsys.readouterr().err
+        assert tb(board, "find", "x", "--state", "nowhere") == 1
+        assert "Unknown state" in capsys.readouterr().err
+        assert tb(board, "find", "x", "--limit", "-2") == 1
+        with pytest.raises(SystemExit):
+            tb(board, "find")

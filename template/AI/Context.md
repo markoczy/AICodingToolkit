@@ -62,8 +62,8 @@ Each idea in a few lines, with the rule an agent must not break and a link to th
 - TODO: which documents must be updated in the same change as which kind of code change.
 - `AI/Tasks/` holds the tasks: one Markdown file per task in one folder per state (`00-Conception` to
   `08-Dropped`). `AI/Tasks/README.md` defines the states, the file format and who edits what;
-  `{{python}} .claude/board/tb.py board` lists the board and checks the files. Check the tasks of an area before
-  touching it. Task files change {{on_main}} only: a task branch never edits, adds or moves them. Something you
+  `{{python}} .claude/board/tb.py board` lists the board and checks the files; the same tool's `find <words>`
+  lists the tasks that mention something, in every state. Check the tasks of an area before touching it. Task files change {{on_main}} only: a task branch never edits, adds or moves them. Something you
   find but won't fix now goes into your hand-back as a proposed task; the supervisor records it.
 - **Working model with agents.** `AI/Methodology.md` defines it: a supervising session keeps the big picture
   with the user and delegates to the **executor** / **executor-light** (implement one task on its branch, never

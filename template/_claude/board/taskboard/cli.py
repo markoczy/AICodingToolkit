@@ -23,13 +23,18 @@ from datetime import date
 from . import slots, textedit, workflow
 from .config import (BoardConfigError, check_hold_seconds, check_idle_minutes, check_update_seconds,
                      listen_host, load_board_config, local_path_of, schema_of, validate_local)
-from .model import (FILE_PATTERN, MAX_TICKET_LENGTH, STATES, check_tasks, effective_owner, filter_board,
-                    format_board, is_id, is_ticket, latest_owner_decision, load_tasks, parse_task, task_ids,
-                    ticket_link)
+from .model import (FILE_PATTERN, MAX_TICKET_LENGTH, STATES, check_tasks, effective_owner, file_order,
+                    filter_board, format_board, is_id, is_ticket, latest_owner_decision, load_tasks, parse_task,
+                    query_words, search_text, task_ids, task_line, ticket_link)
 from .store import (apply_edit, atomic_write, content_hash, find_task_files, main_branch_block, move_file,
                     new_problems, next_id, task_write_lock)
 from .textedit import EditError
 from .vcs import REVIEW_FIELDS, backend, review_field
+
+# `tb board` without --all: how many tasks a state lists (plus those waiting on someone); `tb find`: how many
+# matches it prints.
+BOARD_STATE_LIMIT = 30
+FIND_LIMIT = 30
 
 BASE_SETTABLE = ["title", "type", "priority", "owner", "waiting_on", "blocked_by", "plan", "branch"]
 # The optional header fields come last, after the review field, as in the header itself.
@@ -265,14 +270,61 @@ def cmd_board(config: dict, args) -> int:
     elif owner is not None and owner not in config.get("people", []):
         raise CliError(f"--owner must be a person in board.json people "
                        f"({', '.join(config.get('people', [])) or 'none configured'}), got {owner!r}")
+    states = states_arg(args.state)
+    if args.limit < 0:
+        raise CliError("--limit must be 0 (no limit) or more")
     boards, problems = check_all(config)  # the check always covers every task
     for source, board in boards:
         if args.source and source["name"] != args.source:
             continue
         if owner is not None:
             board = filter_board(board, owner, config.get("default_owner"))
-        print(format_board(board, source["name"] if len(boards) > 1 else None, review_field(config).name))
+        print(format_board(board, source["name"] if len(boards) > 1 else None, review_field(config).name,
+                           state_limit=0 if args.all else args.limit, final_counts=not args.all, states=states))
     return print_problems(config, boards, problems)
+
+
+def states_arg(names: list[str] | None) -> list[str] | None:
+    """The states of a repeated --state (full name, number or name without the number), None without one."""
+    if not names:
+        return None
+    try:
+        return [workflow.resolve_state(name) for name in names]
+    except ValueError as exc:
+        raise CliError(str(exc)) from exc
+
+
+def cmd_find(config: dict, args) -> int:
+    """The tasks whose text holds every word (model.search_text: id, file name, title, owner, external ticket
+    and every section), in every state unless --state narrows it. No check, no change."""
+    words = query_words(" ".join(args.words))
+    if not words:
+        raise CliError("tb find needs at least one word")
+    if args.limit < 0:
+        raise CliError("--limit must be 0 (no limit) or more")
+    states = states_arg(args.state)
+    if args.source:
+        source_by_name(config, args.source)
+    many = len(config["sources"]) > 1
+    review = review_field(config).name
+    searched = matches = 0
+    for source in config["sources"]:
+        if args.source and source["name"] != args.source:
+            continue
+        tasks = [t for t in load_tasks(source["root_path"])["tasks"] if states is None or t["state"] in states]
+        searched += len(tasks)
+        found = [t for t in tasks if all(word in search_text(t) for word in words)]
+        found.sort(key=lambda t: (STATES.index(t["state"]), file_order(t)))
+        if found and many:
+            print(f"== {source['name']} ==")
+        for task in found:
+            matches += 1
+            if not args.limit or matches <= args.limit:
+                print(task_line(task, review, state=True))
+    if args.limit and matches > args.limit:
+        print(f"  ... {matches - args.limit} more: add a word, or --limit 0")
+    print(f"\n{matches} of {searched} tasks match." if matches else f"No task matches ({searched} searched).")
+    return 0
 
 
 def print_problems(config: dict, boards, problems: list[str]) -> int:
@@ -1119,12 +1171,27 @@ def build_parser() -> argparse.ArgumentParser:
     def by(p, default="supervisor"):
         p.add_argument("--by", default=default, help=f"who makes the change, for the Log line (default {default})")
 
-    p = sub.add_parser("board", help="list the tasks per state and run the check")
+    p = sub.add_parser("board", help="list the tasks per state and run the check; a long state is cut short and "
+                                     "the final states print their count (--all, --state for more)")
     p.add_argument("--source")
     owned = p.add_mutually_exclusive_group()
     owned.add_argument("--owner", help="only the tasks this person owns (null tasks count for default_owner)")
     owned.add_argument("--mine", action="store_true", help="only the tasks of this checkout's person (tb me)")
+    shown = p.add_mutually_exclusive_group()
+    shown.add_argument("--all", action="store_true", help="every task of every state")
+    shown.add_argument("--state", action="append", metavar="STATE",
+                       help="only this state, in full (name or number; may be given several times)")
+    p.add_argument("--limit", type=int, default=BOARD_STATE_LIMIT, metavar="N",
+                   help=f"tasks a state lists before it says how many more it has (default {BOARD_STATE_LIMIT}; "
+                        "0: no limit; tasks waiting on someone are always listed)")
     p.set_defaults(func=cmd_board)
+    p = sub.add_parser("find", help="the tasks whose id, title or text holds every word, in every state")
+    p.add_argument("words", nargs="+", help="every word must occur, as part of a word, in any case")
+    p.add_argument("--state", action="append", metavar="STATE", help="only in this state (may be given several times)")
+    p.add_argument("--source")
+    p.add_argument("--limit", type=int, default=FIND_LIMIT, metavar="N",
+                   help=f"matches printed (default {FIND_LIMIT}; 0: all)")
+    p.set_defaults(func=cmd_find)
     p = sub.add_parser("check", help="consistency check only (exit 1 on problems)")
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("show", help="one task: state, header, open questions, last log lines, next states")

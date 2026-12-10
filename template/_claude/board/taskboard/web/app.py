@@ -18,8 +18,8 @@ from ..cache import TaskCache
 from ..commit import write_and_commit
 from ..config import board_id, host_allowed, schema_of
 from ..idle import Activity
-from ..model import (FILE_PATTERN, ID_PATTERN, STATES, check_tasks, effective_owner, is_date, is_ticket,
-                     parse_task, task_ids, ticket_label, ticket_link, waits_on_person)
+from ..model import (FILE_PATTERN, STATES, check_tasks, effective_owner, id_order, is_date, is_ticket,
+                     parse_task, query_words, search_text, task_ids, ticket_label, ticket_link, waits_on_person)
 from ..store import (apply_edit, content_hash, find_task_files, find_task_id, main_branch_block,
                      task_file_path)
 from ..textedit import MAX_INPUT_LENGTH, EditError, ForbiddenError, add_note, answer_question
@@ -85,18 +85,6 @@ def _last_log_line(task: dict) -> str:
     return lines[-1][2:] if lines else ""
 
 
-def search_text(task: dict) -> str:
-    """What the board's keyword search matches a card against: id, file name, title, owner, external ticket and
-    the text of every section, lowercased, each whitespace-separated word once (first occurrence order). A query
-    word without whitespace is a substring of the full text exactly when it is a substring of one of these
-    words."""
-    header = task["header"]
-    parts = [str(header.get("id") or ""), task["file"], str(header.get("title") or ""),
-             str(header.get("owner") or ""), str(header.get("external_ticket") or "")]
-    parts += [f"{name} {text}" for name, text in task["sections"].items()]
-    return " ".join(dict.fromkeys(" ".join(parts).lower().split()))
-
-
 def _card(source: dict, task: dict) -> dict:
     header = task["header"]
     blocked = header.get("blocked_by")
@@ -118,12 +106,6 @@ def _card(source: dict, task: dict) -> dict:
     }
 
 
-def query_words(query: str) -> list[str]:
-    """The words of a search: lowercased, split at whitespace. A card matches when every word occurs in its
-    search_text()."""
-    return query[:MAX_QUERY_LENGTH].lower().split()
-
-
 def _entry(source: dict, task: dict, waiting_me: bool) -> dict:
     """What sorting and limiting a column needs of a task; its card (_card) is made only when it is shown."""
     header = task["header"]
@@ -132,21 +114,14 @@ def _entry(source: dict, task: dict, waiting_me: bool) -> dict:
             "broken": bool(task["errors"]) or not header}
 
 
-def _id_order(task_id: str) -> tuple:
-    """Sort key of a task id: by prefix, then by number (T999 before T1000); what is no id (a broken file is
-    shown by its file name) by its text."""
-    m = ID_PATTERN.match(task_id)
-    return (m.group(1), int(m.group(2)), "") if m else (task_id, 0, task_id)
-
-
 def _by_priority(entry: dict) -> tuple:
-    return (PRIORITY_ORDER.get(str(entry["priority"]), 3), _id_order(entry["id"]))
+    return (PRIORITY_ORDER.get(str(entry["priority"]), 3), id_order(entry["id"]))
 
 
 def _newest_first(entry: dict) -> tuple:
     """Sort key (reversed) of a final state's column: by `updated`, newest first, a task without a date last;
     then by id, highest first."""
-    return (entry["updated"] if is_date(entry["updated"]) else "", _id_order(entry["id"]))
+    return (entry["updated"] if is_date(entry["updated"]) else "", id_order(entry["id"]))
 
 
 def limit_entries(entries: list[dict], limit: int) -> list[dict]:
@@ -425,7 +400,7 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
         selected_waiting = {"me": "me", "user": "me", "everyone": "everyone"}.get(request.args.get("waiting", ""), "")
         me = current_person() if people else ""
         query = request.args.get("q", "")
-        words = query_words(query)
+        words = query_words(query[:MAX_QUERY_LENGTH])
         # The columns shown in full (`?all=<state>`, once per column); every other one up to column_limit.
         expanded = [state for state in STATES if state in request.args.getlist("all")]
         limit = config["column_limit"]

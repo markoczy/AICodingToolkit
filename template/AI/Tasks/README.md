@@ -145,8 +145,10 @@ Rules (checked by `tb check`):
 From anywhere in the repo (`tb` = `{{python}} .claude/board/tb.py`):
 
 ```bash
-tb board                                   # list per state + check
+tb board                                   # list per state + check; a long state is cut, final states are counted
+tb board --state done                      # one state in full (--all: every task of every state)
 tb board --mine                            # only the tasks `tb me` owns (--owner <name> for someone else)
+tb find export csv                         # the tasks whose id, title or text holds every word, in every state
 tb check                                   # check only (exit 1 on problems)
 tb show T012                               # one task: header, owner, open questions, last log lines, allowed moves
 tb new --title "..." --type bug --priority high --problem "..."

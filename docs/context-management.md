@@ -86,6 +86,7 @@ is no state worth protecting in the window.
 | Batched wake-ups | `watch.quiet_seconds`, `watch.hold_seconds` in `board.json` | several answers across tasks arrive in one wake-up; the board's wake button overrides the wait |
 | Wake only for what concerns the session | the watcher's filter | other people's commits that are not input for the supervisor do not wake it |
 | One call to finish a step | `tb done "<message>"` | check, commit and push the task files in one command instead of several turns |
+| A short board listing | `tb board`, `tb find <words>` | a long state is cut after 30 tasks and finished tasks are only counted, so the listing at every session start stays small however many tasks exist; a duplicate check searches instead of listing |
 | Questions not repeated in chat | ground rule 1 | the text lives in the task file once |
 | No repeated full suite | `tb runs <resource> --head <revision>` | a reviewer does not run a suite again that already passed on the head it reviews |
 | The quality preset | `testing` and `review` at build time | a reviewer per task and extensive tests buy quality with tokens; `simple` spends them on the implementation |

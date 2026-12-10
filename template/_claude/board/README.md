@@ -27,7 +27,8 @@ the watcher use only the standard library; the web board needs Flask and markdow
 
 | Command | Does |
 |---|---|
-| `board [--source S] [--owner P \| --mine]` | tasks per state (id, priority, title, owner when set, waiting on, blocked by, `PR #n` or `r<n>`) + the check; `--owner Alex` lists only his tasks (the `default_owner` includes the `null` ones), `--mine` = `--owner` of `tb me`; the check still covers every task |
+| `board [--source S] [--owner P \| --mine] [--all \| --state S ...] [--limit N]` | tasks per state by task number (id, priority, title, owner when set, waiting on, blocked by, `PR #n` or `r<n>`) + the check. So that a long board stays readable, a state lists at most 30 tasks (`--limit N`; `0`: no limit) plus every task that waits on someone, then `... 520 more: tb board --state 00-Conception`; the two final states print their count only (`07-Done (385)  not listed: tb board --state 07-Done`). `--state S` (name or number, may be repeated) lists only those states, in full; `--all` lists every task of every state. `--owner Alex` lists only his tasks (the `default_owner` includes the `null` ones), `--mine` = `--owner` of `tb me`. The check and the total always cover every task |
+| `find WORD ... [--state S ...] [--source S] [--limit N]` | the tasks whose id, file name, title, owner, external ticket or text holds every word (as part of a word, in any case: the web board's search), in every state, one line each with its state; at most 30 lines (`--limit N`; `0`: all). Reads only: no check, usable in any checkout |
 | `check` | consistency check only; exit 1 on problems |
 | `show ID [--full]` | state, header, owner (`- (Alex)` for `null`), the review field (`pr: PR #77` / `rev: r12`), open questions, last log lines, allowed next states |
 | `next-id [--source S]` | the id the next new task gets |

@@ -7,6 +7,44 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.10.0 - 2026-12-10
+
+The board's listing stays short on a long board, and a search replaces reading it. `tb board` printed every
+task of every state: on a board of 1,000 tasks about 1,000 lines, read at every session start and before every
+new task.
+
+- **`tb board` is short.** A state lists at most 30 tasks, plus every task that waits on someone, and then says
+  how many more it has (`... 520 more: tb board --state 00-Conception`). The two final states print their count
+  only (`07-Done (385)  not listed: tb board --state 07-Done`). `tb board --state <state>` (name or number, may
+  be repeated) lists those states in full, `tb board --all` every task of every state as before, `--limit N`
+  changes the 30 (`0`: no limit). The check and the total at the end still cover every task. A board whose
+  states are short looks as before, except that finished and dropped tasks are counted, not listed.
+- **`tb find <words>`.** Lists the tasks whose id, title, owner, external ticket or text holds every word, in
+  every state, one line each with its state: the web board's search on the command line. `--state` narrows it,
+  `--limit N` changes the 30 lines it prints. It reads only and works in any checkout.
+- **By task number.** Both listings order tasks by the number of their id (`T999` before `T1000`).
+- Measured on a board of 1,060 tasks: `tb board` prints 113 lines instead of 1,071.
+
+**For the agents**
+
+- Everyone: `tb board` no longer shows every task. To see whether a task exists, search: `tb find <two or three
+  key words>`. To read one state in full: `tb board --state <state>`. Never conclude from the short listing that
+  a task does not exist.
+- Supervisor and coordinators, before recording a task (`task-new` skill): the duplicate check is `tb find`, not
+  `tb board`.
+- Executors and reviewers, "check the tasks of an area before touching it" (`AI/Context.md`): `tb find <words>`.
+
+**Upgrade steps**
+
+- `AI/Context.md` is never replaced. Where it says that `tb board` lists the board, add with the user that
+  `tb find <words>` finds the tasks that mention something, in every state.
+- A script or note of the project that reads finished tasks from `tb board`: use `tb board --all` or
+  `tb board --state done`.
+
+**Settings**
+
+- None.
+
 ## 1.9.0 - 2026-12-10
 
 The web board and the watcher stay fast on a board with thousands of tasks. Nothing is archived or moved: every

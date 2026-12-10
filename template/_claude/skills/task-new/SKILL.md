@@ -8,8 +8,9 @@ description: Record a new task on the board - an idea or problem from the user, 
 `tb` = `{{python}} .claude/board/tb.py`. {{#if git}}On `{{main}}`{{else}}In the trunk checkout{{/if}} only; `{{vcs_update}}` first (ids come
 from the files you have).
 
-1. **Check for duplicates first:** `tb board` (and the search on the web board). If a task covers it, add to
-   that one instead (`tb log <id> "..."`, `tb section <id> problem --file ...`).
+1. **Check for duplicates first:** `tb find <two or three key words>` searches the id, title and text of every
+   task in every state, the finished and dropped ones too (`tb board` lists only part of a long board). If a
+   task covers it, add to that one instead (`tb log <id> "..."`, `tb section <id> problem --file ...`).
 2. **Choose:**
    - `--type`: one of the configured types ({{types_list}}; `research` for a question answered by an agent
      without code, `ops` for deployment and operations).
