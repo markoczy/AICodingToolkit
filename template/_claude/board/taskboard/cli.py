@@ -24,8 +24,8 @@ from . import slots, textedit, workflow
 from .config import (BoardConfigError, check_hold_seconds, check_idle_minutes, check_update_seconds,
                      listen_host, load_board_config, local_path_of, schema_of, validate_local)
 from .model import (FILE_PATTERN, MAX_TICKET_LENGTH, STATES, check_tasks, effective_owner, file_order,
-                    filter_board, format_board, is_id, is_ticket, latest_owner_decision, load_tasks, parse_task,
-                    query_words, search_text, task_ids, task_line, ticket_link)
+                    filter_board, format_board, id_order, is_id, is_ticket, latest_owner_decision, load_tasks,
+                    parse_task, query_words, search_text, task_ids, task_line, ticket_link)
 from .store import (apply_edit, atomic_write, content_hash, find_task_files, main_branch_block, move_file,
                     new_problems, next_id, task_write_lock)
 from .textedit import EditError
@@ -135,8 +135,34 @@ def check_all(config: dict) -> tuple[list[tuple[dict, dict]], list[str]]:
     return boards, problems
 
 
-def handover_warnings(config: dict) -> list[str]:
-    """One line per measure of the handover file that is over its limit. Silent without the key or the file."""
+TASK_ID_IN_TEXT = re.compile(r"(?<![A-Za-z0-9])[A-Z]+\d{3,}(?![A-Za-z0-9])")
+HANDOVER_NOTES = re.compile(r"^##\s+notes\b", re.IGNORECASE)
+HANDOVER_HEADING = re.compile(r"^##\s")
+HANDOVER_IDS_SHOWN = 10
+
+
+def handover_finished(lines: list[str], finished: set[str]) -> list[str]:
+    """
+    The finished tasks (ids, by number) a handover's lines name outside its notes: under a `## Notes...` heading
+    a finished task may stand as the source of a pitfall, anywhere else its line is history.
+    """
+    named: set[str] = set()
+    in_notes = False
+    for line in lines:
+        if HANDOVER_HEADING.match(line):
+            in_notes = HANDOVER_NOTES.match(line) is not None
+        elif not in_notes:
+            named.update(TASK_ID_IN_TEXT.findall(line))
+    return sorted(named & finished, key=id_order)
+
+
+def handover_warnings(config: dict, boards) -> list[str]:
+    """
+    One line per finding in the handover file: a measure over its limit, and the finished tasks it still names.
+    The limits of lines and characters grow with the tasks in work (every state but the first and the two
+    final ones, over all sources), so that they stay reachable on a busy board. Silent without the key or the
+    file.
+    """
     limits = config.get("handover")
     if not limits:
         return []
@@ -147,17 +173,39 @@ def handover_warnings(config: dict) -> list[str]:
         return []
     name = limits["path"]
     lines = text.splitlines()
+    tasks = [t for _, board in boards for t in board["tasks"]]
+    in_work = sum(1 for t in tasks if t["state"] in STATES[1:-2])
+
+    def limit_of(base_key: str, per_task_key: str) -> tuple[int, str]:
+        base, per_task = limits[base_key], limits[per_task_key]
+        if not in_work or not per_task:
+            return base, ""
+        return base + per_task * in_work, (f" ({base}, plus {per_task} for each of the {in_work} task(s) from "
+                                           f"{STATES[1]} to {STATES[-3]})")
+
     warnings = []
-    if len(lines) > limits["max_lines"]:
-        warnings.append(f"{name} has {len(lines)} lines, {len(lines) - limits['max_lines']} over "
-                        f"the limit of {limits['max_lines']}")
-    if len(text) > limits["max_chars"]:
-        warnings.append(f"{name} has {len(text)} characters, {len(text) - limits['max_chars']} over "
-                        f"the limit of {limits['max_chars']}")
+    max_lines, how = limit_of("max_lines", "lines_per_task")
+    if len(lines) > max_lines:
+        warnings.append(f"{name} has {len(lines)} lines, {len(lines) - max_lines} over the limit of {max_lines}{how}")
+    max_chars, how = limit_of("max_chars", "chars_per_task")
+    if len(text) > max_chars:
+        warnings.append(f"{name} has {len(text)} characters, {len(text) - max_chars} over "
+                        f"the limit of {max_chars}{how}")
     long = [len(line) for line in lines if len(line) > limits["max_line_chars"]]
     if long:
         warnings.append(f"{name} has {len(long)} line(s) over {limits['max_line_chars']} characters "
                         f"(longest {max(long)})")
+    finished = set()
+    for t in tasks:
+        m = FILE_PATTERN.match(t["file"])
+        if m and t["state"] in STATES[-2:]:
+            finished.add(m.group(1))
+    named = handover_finished(lines, finished)
+    if named:
+        shown = ", ".join(named[:HANDOVER_IDS_SHOWN])
+        more = f" and {len(named) - HANDOVER_IDS_SHOWN} more" if len(named) > HANDOVER_IDS_SHOWN else ""
+        warnings.append(f"{name} names {len(named)} finished task(s) outside its notes ({shown}{more}): "
+                        f"remove what is done, the task files keep it")
     return warnings
 
 
@@ -329,7 +377,7 @@ def cmd_find(config: dict, args) -> int:
 
 def print_problems(config: dict, boards, problems: list[str]) -> int:
     total = sum(len(b["tasks"]) for _, b in boards)
-    for w in handover_warnings(config):
+    for w in handover_warnings(config, boards):
         print(f"\nwarning: {w}")
     if problems:
         print(f"\n{len(problems)} problem(s):", file=sys.stderr)
@@ -965,7 +1013,7 @@ def cmd_done(config: dict, args) -> int:
             guard(config, source)
     message = done_message(args.message)
     boards, problems = check_all(config)
-    for w in handover_warnings(config):
+    for w in handover_warnings(config, boards):
         print(f"warning: {w}")
     if problems:
         print(f"{len(problems)} problem(s), nothing committed:", file=sys.stderr)

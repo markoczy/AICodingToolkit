@@ -27,9 +27,11 @@ the whole design:
 | **`AI/SupervisorHandover.md`** | the live state of the session: tasks in progress and the exact step each is at, running agents with their branch and worktree, open decisions (ids, not texts), notes the next supervisor needs | as long as it is live; versioned | at every step of a running task, in the same breath as the `tb` write; rewritten, never appended to |
 | **The context** | the conversation, tool output, agent messages | until the next compaction or clear | by itself |
 
-The handover is kept to a screen or two. Finished work is removed from it, a pitfall is dropped once the
-tooling covers it, and `tb check` warns when it exceeds its limits. A new supervisor reads it first; because
-it is committed with the task commits, a supervisor on another machine reads the same state.
+The handover is kept short: a screen or two on a quiet board, about a line more for every task in work.
+Finished work is removed from it, the backlog stays on the board, a pitfall is dropped once the tooling covers
+it, and `tb check` warns when the file exceeds its limits or still names a finished task. The limits grow with
+the tasks in work, so that they can be kept on a busy board too. A new supervisor reads it first; because it is
+committed with the task commits, a supervisor on another machine reads the same state.
 
 ## What happens at a compaction
 

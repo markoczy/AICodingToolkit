@@ -7,6 +7,48 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.12.0 - 2026-12-11
+
+The check of the supervisor's handover fits a busy board: its size limits grow with the tasks in work, and it
+names the finished tasks the file still carries.
+
+- **Limits that grow.** `max_lines` (60) and `max_chars` (6000) under `handover` in `board.json` are now the
+  limits of a board with no task in work. Every task from `01-Refinement` to `06-Deploy` adds one line and 100
+  characters, so a board with 60 such tasks allows 120 lines and 12,000 characters. A fixed 6,000 could not be
+  kept there: the warning was always on and held nothing back. The warning names the limit and how it is made
+  up. The new keys `lines_per_task` and `chars_per_task` set the amounts; `0` keeps a limit fixed as before.
+- **Finished tasks are named.** `tb check`, `tb board` and `tb done` warn when the handover names a task that is
+  in `07-Done` or `08-Dropped`, with the ids: `AI/SupervisorHandover.md names 3 finished task(s) outside its
+  notes (T005, T999, T1000): remove what is done, the task files keep it`. The lines under a `## ` heading that
+  starts with `Notes` are not checked: a pitfall there may name the finished task it came from.
+- The limit of a line's length (`max_line_chars`, 160) is unchanged. All of these stay warnings: the exit codes
+  and the commit of `tb done` are as before.
+- `AI/Methodology.md` ("Context management") and the supervisor skill say two things more: the backlog does not
+  go into the handover, and a handover warning is acted on in the step that shows it.
+
+**For the agents**
+
+- Supervisor: `tb check` may now list finished tasks that your handover still names. Remove their lines; what
+  happened is in the task files. A pitfall you learnt from one of them goes under the notes, as one line.
+- Supervisor: tasks that only wait for their turn (`00-Conception`, lists of low-priority ids) come out of the
+  handover; `tb board` and `tb find` show them.
+- Supervisor: a handover warning is no longer something to live with. The size limits follow the number of tasks
+  in work, so trim the file in the step that shows a warning: finished tasks first, then the lines over 160
+  characters, then the size.
+- Coordinators, executors and reviewers: nothing changes.
+
+**Upgrade steps**
+
+- None by hand: the existing `handover` line of `board.json` keeps working, and the new keys have defaults. The
+  board and the watcher need no restart.
+- Optional, with the user: `"lines_per_task"` and `"chars_per_task"` under `handover` in
+  `.claude/board/board.json` for other amounts, `0` for a fixed limit.
+
+**Settings**
+
+- None in the answers. `handover.lines_per_task` (default 1) and `handover.chars_per_task` (default 100) in
+  `board.json`.
+
 ## 1.11.0 - 2026-12-10
 
 The web board has a layout for a phone. It applies in a window narrower than 720px; a wider window looks and

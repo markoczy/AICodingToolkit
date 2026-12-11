@@ -27,8 +27,11 @@ WATCH_KEYS = {"quiet_seconds", "poll_seconds", "update_seconds", "update_paths",
 RESOURCE_KEYS = {"slots", "command", "min_free_mb"}
 RESOURCE_NAME = re.compile(r"[a-z][a-z0-9-]*")
 MAX_SLOTS = 64
-HANDOVER_KEYS = {"path", "max_lines", "max_chars", "max_line_chars"}
-HANDOVER_DEFAULTS = {"path": "AI/SupervisorHandover.md", "max_lines": 60, "max_chars": 6000, "max_line_chars": 160}
+HANDOVER_KEYS = {"path", "max_lines", "max_chars", "max_line_chars", "lines_per_task", "chars_per_task"}
+# max_lines and max_chars are the limits of a board with no task in work; each task in work adds lines_per_task
+# and chars_per_task to them (cli.handover_warnings), so the limits stay reachable on a busy board.
+HANDOVER_DEFAULTS = {"path": "AI/SupervisorHandover.md", "max_lines": 60, "max_chars": 6000, "max_line_chars": 160,
+                     "lines_per_task": 1, "chars_per_task": 100}
 RELOAD_KEYS = {"budget_bytes"}
 SOURCE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 PREFIX = re.compile(r"^[A-Z]+$")
@@ -265,7 +268,7 @@ def board_id(config: dict) -> str:
 
 
 def _handover(value, repo_root: str) -> dict | None:
-    """The handover size limits with defaults filled in (path made absolute as "path_abs"); None when not configured."""
+    """The handover limits with defaults filled in (path made absolute as "path_abs"); None when not configured."""
     if value is None:
         return None
     if not isinstance(value, dict) or set(value) - HANDOVER_KEYS:
@@ -278,6 +281,9 @@ def _handover(value, repo_root: str) -> dict | None:
     for key in ("max_lines", "max_chars", "max_line_chars"):
         if not isinstance(result[key], int) or isinstance(result[key], bool) or result[key] < 1:
             raise BoardConfigError(f"handover.{key} must be a whole number of at least 1, got {result[key]!r}")
+    for key in ("lines_per_task", "chars_per_task"):
+        if not isinstance(result[key], int) or isinstance(result[key], bool) or result[key] < 0:
+            raise BoardConfigError(f"handover.{key} must be a whole number of at least 0, got {result[key]!r}")
     result["path_abs"] = os.path.normpath(os.path.join(repo_root, path))
     return result
 

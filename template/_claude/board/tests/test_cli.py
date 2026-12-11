@@ -1319,8 +1319,8 @@ class TestGuardKeysProblemsNotTexts:
         assert task_file(repo).parent.name == "05-UserReview"
 
 
-class TestHandoverSizeWarning:
-    """tb check / tb board warn (never a problem) when the handover file is over its configured size."""
+class HandoverCheck:
+    """Helpers of the handover tests: the `handover` key of board.json, the file, and the warnings a command prints."""
 
     def configure(self, repo, handover):
         path = repo / ".claude" / "board" / "board.json"
@@ -1336,6 +1336,21 @@ class TestHandoverSizeWarning:
         out = capsys.readouterr().out
         assert "no problems." in out
         return [line for line in out.splitlines() if line.startswith("warning:")]
+
+    def tasks(self, repo, capsys, **numbers_by_state):
+        """Task files by state number, e.g. s01=[2, 3] for T002 and T003 in 01-Refinement."""
+        for key, numbers in numbers_by_state.items():
+            many(repo, next(state for state in STATES if state.startswith(key[1:])), numbers)
+        capsys.readouterr()
+
+    def warnings(self, repo, capsys, command="check"):
+        """The warnings alone: the copied task files may have problems of their own, which are not the subject."""
+        tb(repo, command)
+        return [line for line in capsys.readouterr().out.splitlines() if line.startswith("warning:")]
+
+
+class TestHandoverSizeWarning(HandoverCheck):
+    """tb check / tb board warn (never a problem) when the handover file is over its configured size."""
 
     def test_under_the_limits_is_silent(self, repo, capsys):
         self.configure(repo, {"max_lines": 3, "max_chars": 50, "max_line_chars": 20})
@@ -1393,6 +1408,155 @@ class TestHandoverSizeWarning:
         self.configure(repo, handover)
         assert tb(repo, "check") == 2
         assert "handover" in capsys.readouterr().err
+
+
+class TestHandoverLimitsGrow(HandoverCheck):
+    """The limits of lines and characters grow with the tasks in work: every state but the first and the final two."""
+
+    IN_WORK = " for each of the 4 task(s) from 01-Refinement to 06-Deploy)"
+
+    @pytest.fixture
+    def busy(self, repo, capsys):
+        self.tasks(repo, capsys, s00=[1], s01=[2, 3], s03=[4], s06=[5], s07=[6], s08=[7])
+        return repo
+
+    def test_each_task_in_work_raises_both_limits(self, busy, capsys):
+        self.configure(busy, {"max_lines": 2, "lines_per_task": 1, "max_chars": 10, "chars_per_task": 5})
+        self.write(busy, "abcd\n" * 6)
+        assert self.warnings(busy, capsys) == []
+        self.write(busy, "abc\n" * 7 + "abc")
+        warnings = self.warnings(busy, capsys)
+        assert len(warnings) == 2
+        assert "8 lines, 2 over the limit of 6 (2, plus 1" + self.IN_WORK in warnings[0]
+        assert "31 characters, 1 over the limit of 30 (10, plus 5" + self.IN_WORK in warnings[1]
+
+    def test_the_backlog_and_finished_tasks_raise_nothing(self, repo, capsys):
+        self.tasks(repo, capsys, s00=[1, 2], s07=[3], s08=[4])
+        self.configure(repo, {"max_lines": 2, "max_chars": 10})
+        self.write(repo, "abcd\nefgh\nijk\n")
+        warnings = self.warnings(repo, capsys)
+        assert len(warnings) == 2 and warnings[0].endswith("3 lines, 1 over the limit of 2")
+        assert warnings[1].endswith("14 characters, 4 over the limit of 10")
+
+    def test_zero_per_task_keeps_a_limit_fixed(self, busy, capsys):
+        self.configure(busy, {"max_lines": 2, "lines_per_task": 0, "max_chars": 10, "chars_per_task": 0})
+        self.write(busy, "abcd\nefgh\nijk\n")
+        warnings = self.warnings(busy, capsys)
+        assert len(warnings) == 2 and warnings[0].endswith("3 lines, 1 over the limit of 2")
+        assert warnings[1].endswith("14 characters, 4 over the limit of 10")
+
+    def test_defaults(self, busy, capsys):
+        self.configure(busy, {})
+        self.write(busy, ("x" * 96 + "\n") * 64)
+        assert self.warnings(busy, capsys) == []
+        self.write(busy, ("x" * 96 + "\n") * 65)
+        warnings = self.warnings(busy, capsys)
+        assert len(warnings) == 1 and "65 lines, 1 over the limit of 64 (60, plus 1" + self.IN_WORK in warnings[0]
+        self.write(busy, ("x" * 100 + "\n") * 64)
+        warnings = self.warnings(busy, capsys)
+        assert len(warnings) == 1
+        assert "6464 characters, 64 over the limit of 6400 (6000, plus 100" + self.IN_WORK in warnings[0]
+
+    def test_the_line_length_limit_does_not_grow(self, busy, capsys):
+        self.configure(busy, {"max_line_chars": 10})
+        self.write(busy, "x" * 11 + "\n")
+        warnings = self.warnings(busy, capsys)
+        assert len(warnings) == 1 and "1 line(s) over 10 characters (longest 11)" in warnings[0]
+
+    def test_board_command_warns_alike(self, busy, capsys):
+        self.configure(busy, {"max_lines": 2})
+        self.write(busy, "a\n" * 7)
+        assert self.warnings(busy, capsys, "board") == self.warnings(busy, capsys)
+
+    @pytest.mark.parametrize("handover", [
+        {"lines_per_task": -1}, {"chars_per_task": "5"}, {"chars_per_task": True}, {"lines_per_task": 1.5}])
+    def test_invalid_key_is_refused(self, repo, capsys, handover):
+        self.configure(repo, handover)
+        assert tb(repo, "check") == 2
+        assert "must be a whole number of at least 0" in capsys.readouterr().err
+
+
+class TestHandoverFinishedTasks(HandoverCheck):
+    """The handover is live state: a finished task it still names outside its notes is reported, by id."""
+
+    TEXT = "# Supervisor handover\n\n## In progress\n{progress}\n\n## Notes for the next supervisor\n{notes}\n"
+
+    @pytest.fixture
+    def board(self, repo, capsys):
+        self.tasks(repo, capsys, s00=[1], s01=[2], s03=[3], s07=[4, 999, 1000], s08=[5])
+        self.configure(repo, {})
+        return repo
+
+    def finished(self, repo, capsys, progress="- nothing", notes="- nothing", command="check"):
+        self.write(repo, self.TEXT.format(progress=progress, notes=notes))
+        return [w for w in self.warnings(repo, capsys, command) if "finished task" in w]
+
+    def test_done_and_dropped_tasks_are_named_by_number(self, board, capsys):
+        warnings = self.finished(board, capsys, "- T1000 merged #12, T999 done; T005 dropped; T003 next")
+        assert warnings == ["warning: AI/SupervisorHandover.md names 3 finished task(s) outside its notes "
+                            "(T005, T999, T1000): remove what is done, the task files keep it"]
+
+    def test_a_task_is_named_once(self, board, capsys):
+        warnings = self.finished(board, capsys, "- T004 done\n- agent for T004 returned")
+        assert len(warnings) == 1 and "names 1 finished task(s) outside its notes (T004)" in warnings[0]
+
+    def test_live_backlog_and_unknown_tasks_are_fine(self, board, capsys):
+        assert self.finished(board, capsys, "- T002 waits on T003; T001 low; T777 somewhere else") == []
+
+    def test_only_a_whole_id_counts(self, board, capsys):
+        assert self.finished(board, capsys, "- T0041, XT004, T004a, AT004, t004, T4") == []
+        assert len(self.finished(board, capsys, "- (T004), T004-export, PR/T004: `T004`.")) == 1
+
+    def test_the_notes_may_name_a_finished_task(self, board, capsys):
+        assert self.finished(board, capsys, notes="- Executors may edit the main checkout by mistake (T004).") == []
+        self.write(board, "## notes\n- T004\n")
+        assert self.warnings(board, capsys) == []
+
+    def test_the_notes_end_at_the_next_heading(self, board, capsys):
+        self.write(board, "## Notes\n- T004\n### Detail\n- T005\n## Agents\n- T999 returned\n")
+        warnings = self.warnings(board, capsys)
+        assert len(warnings) == 1 and "names 1 finished task(s) outside its notes (T999)" in warnings[0]
+
+    def test_a_heading_that_only_starts_like_notes_is_not_the_notes(self, board, capsys):
+        self.write(board, "## Notesheet for T004\n- T005\n")
+        warnings = self.warnings(board, capsys)
+        assert len(warnings) == 1 and "(T005)" in warnings[0]
+
+    def test_a_long_list_is_cut(self, repo, capsys):
+        self.tasks(repo, capsys, s07=range(1, 13))
+        self.configure(repo, {})
+        warnings = self.finished(repo, capsys, "- " + " ".join(f"T{n:03d}" for n in range(12, 0, -1)))
+        assert len(warnings) == 1
+        assert ("names 12 finished task(s) outside its notes (T001, T002, T003, T004, T005, T006, T007, T008, "
+                "T009, T010 and 2 more)") in warnings[0]
+
+    def test_board_command_warns_too(self, board, capsys):
+        assert len(self.finished(board, capsys, "- T004 done", command="board")) == 1
+
+    def test_missing_key_is_silent(self, repo, capsys):
+        self.tasks(repo, capsys, s07=[4])
+        self.write(repo, "- T004 done\n")
+        assert self.warnings(repo, capsys) == []
+
+    def test_a_second_source_counts(self, repo, capsys):
+        (repo / "PRIVATE_Tasks").mkdir()
+        for state in STATES:
+            (repo / "PRIVATE_Tasks" / state).mkdir()
+        self.tasks(repo, capsys, s01=[1], s07=[2])
+        for state, name in (("01-Refinement", "P001-x.md"), ("07-Done", "P002-x.md")):
+            source = next((repo / "AI" / "Tasks" / state).glob("T*.md"))
+            (repo / "PRIVATE_Tasks" / state / name).write_text(
+                source.read_text(encoding="utf-8").replace("id: T0", "id: P0"), encoding="utf-8")
+        path = repo / ".claude" / "board" / "board.json"
+        config = json.loads(path.read_text(encoding="utf-8"))
+        config["sources"].append({"name": "private", "root": "PRIVATE_Tasks", "prefix": "P", "editable": True})
+        config["handover"] = {"max_lines": 1}
+        path.write_text(json.dumps(config), encoding="utf-8")
+        self.write(repo, "- P002 and T002 done\n- a\n- b\n- c\n")
+        warnings = self.warnings(repo, capsys)
+        assert len(warnings) == 2
+        assert "4 lines, 1 over the limit of 3 (1, plus 1 for each of the 2 task(s)" in warnings[0]
+        assert "names 2 finished task(s) outside its notes (P002, T002)" in warnings[1]
 
 
 class TestTypeRules:

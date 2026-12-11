@@ -115,6 +115,20 @@ class TestDoneGit:
         board_json(repos.a).write_text(json.dumps(data), encoding="utf-8")
         assert cli.done_paths(load_board_config(str(board_json(repos.a)))) == ["AI"]
 
+    def test_a_handover_warning_is_printed_and_the_commit_made(self, repos, capsys):
+        data = json.loads(board_json(repos.a).read_text(encoding="utf-8"))
+        data["handover"] = {"max_lines": 1}
+        board_json(repos.a).write_text(json.dumps(data), encoding="utf-8")
+        git(repos.a, "update-index", "--assume-unchanged", ".claude/board/board.json")
+        (repos.a / "AI" / "SupervisorHandover.md").write_text("# Handover\n- a line\n", encoding="utf-8")
+        new_task(repos.a, "Mine")
+        capsys.readouterr()
+        before = head(repos.a)
+        assert tb(repos.a, "done", "T001 created") == 0
+        out = capsys.readouterr().out.splitlines()
+        assert out[0] == "warning: AI/SupervisorHandover.md has 2 lines, 1 over the limit of 1"
+        assert out[1].startswith("committed ") and head(repos.a) != before
+
     def test_a_failed_push_reports_the_commit_and_exits_1(self, repos, capsys, monkeypatch):
         from taskboard.vcs import git as gitvcs
         real_run = gitvcs._run

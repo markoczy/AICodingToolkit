@@ -225,8 +225,12 @@ a new session. Three things make that cheap.
 Rules: update it at every step of a running task (an agent started or returned, a {{review_noun}} handed in,
 reviewed or landed, a deploy done, a decision taken), in the same breath as the `tb` write. Rewrite the affected
 lines, never append a diary; remove a task's lines as soon as it is done or parked in a state that needs nothing
-from the supervisor; drop a pitfall once the tooling fixed it. Keep it short (a screen or two; `tb check` warns
-when it exceeds the `handover` limits in `board.json`). It is versioned and committed with the task commits
+from the supervisor; drop a pitfall once the tooling fixed it. The backlog is not live state: a task that only
+waits for its turn is on the board (`tb board`, `tb find`), not in the handover. Keep it short: a screen or two
+on a quiet board, about a line more for every task in work. `tb check` warns when the file exceeds the `handover`
+limits in `board.json`, which grow with the tasks from `01-Refinement` to `06-Deploy`, and when it names a
+finished task outside its notes (a pitfall learnt from a finished task belongs there). Trim the file in the step
+that shows a warning: the limits are made to be kept. It is versioned and committed with the task commits
 (`tasks: ...`), so a supervisor on another machine reads the same state. A new supervisor reads it first.
 
 **Compaction** follows the "Compact Instructions" in `CLAUDE.md`: the summary keeps only the role line, the

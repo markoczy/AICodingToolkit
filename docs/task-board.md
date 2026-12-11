@@ -161,7 +161,7 @@ Rules the tool enforces so that people and agents cannot break the board by acci
   place and task files out of merge conflicts.
 - Every write sets `updated`, appends the log line and keeps `waiting_on` consistent with the open questions.
 - `tb check` finds what would confuse the next reader: a task in `03` that waits on you, a finished task with an
-  open question, a handover that grew too long.
+  open question, a handover that grew too long or still names finished tasks.
 
 The full reference is generated into every project: `AI/Tasks/README.md` (the file format) and
 `.claude/board/README.md` (every command, every key of `board.json`, the watcher in detail).

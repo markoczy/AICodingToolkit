@@ -57,7 +57,9 @@ the operating manual. `tb` = `{{python}} .claude/board/tb.py`{{#if svn}}, `sv` =
 
 Update it at every step of a running task: agent started or returned, {{review_noun}} handed in/reviewed/landed,
 deploy done, decision taken, error found. Rewrite, don't append. Remove a task's lines once it is done or needs
-nothing from you. Keep it to a screen or two (`tb check` warns over the `handover` limits), with these sections:
+nothing from you, and keep the backlog out: the board lists it. `tb check` warns when the file is over its
+`handover` limits (they grow with the tasks in work) or names a finished task outside the notes: trim it in the
+same step (rules: `AI/Methodology.md`, "Context management"). Its sections:
 
 ```markdown
 # Supervisor handover
