@@ -11,9 +11,21 @@ agent, worktree or project starts them. The rules:
 - A slot is an OS lock (store's, the same kind as the write lock) on `<resource>.<n>.lock`, held by the process
   that runs the command. The OS releases it when that process ends, so there is no time limit to guess and
   nothing stale to clean up. Elsewhere than on Windows the command inherits the lock, so it stays taken while
-  the command lives even when `tb` itself is killed.
-- Nothing waits in a queue: a command that gets no slot ends at once with BUSY_EXIT and the holder's name, and
-  the agent runs it again later (an agent command has a time limit that a queue would eat).
+  a process of the command lives; when `tb` itself is killed, its watchdog ends the command (see below).
+- Without --wait nothing waits: a command that gets no slot ends at once with BUSY_EXIT and the holder's name.
+  With --wait (`acquire_in_turn`) it queues: a ticket per waiter in the folder (`<resource>.wait.<ns>.<pid>.lock`,
+  OS-locked by the waiter, with a `.json` note next to it). A ticket whose lock is free belongs to a waiter that
+  died and is removed by whoever looks next. A run without --wait does not jump the queue: with live waiters it
+  is BUSY.
+- The projects of a machine take turns (`turn_order`): a free slot goes to the project that had one of this
+  resource least recently, and to that project's oldest waiter. One project alone is served first come, first
+  served; a project with many waiters cannot keep another one out. `<resource>.turns.json` notes when each
+  project last took a slot. Every waiter works the order out by itself from the same files, and the slot's
+  lock decides when two of them disagree for a moment.
+- The command runs in a process group of its own (a new session elsewhere than on Windows; on Windows its
+  process tree): ending the run ends the whole group, not only the shell that started it, and what the
+  command leaves behind when it ends is ended too (`run_command`). Elsewhere than on Windows a watchdog
+  (groupwatch.py) ends the group when `tb` dies without ending it (SIGKILL), so a hard kill frees the slot too.
 - `min_free_mb` is a floor of free memory, measured when the command is about to start.
 - The number of slots and the floor belong to the machine: `machine.json` in the folder overrides board.json
   (`tb slots set`).
@@ -32,6 +44,7 @@ import sys
 import time
 from datetime import datetime
 
+from . import groupwatch
 from .store import LockBusy, _os_unlock, _try_os_lock, write_lock
 
 BUSY_EXIT = 75                      # EX_TEMPFAIL: no slot or too little memory, nothing was run; try again later
@@ -45,6 +58,9 @@ RESOURCE_NAME = re.compile(r"[a-z][a-z0-9-]*")
 MAX_SLOTS = 64
 WAIT_STEP_SECONDS = 0.5             # how often a running command is looked at (for a stop request)
 STOP_SECONDS = 10                   # a command that was asked to end is killed after this long
+WAIT_POLL_SECONDS = 0.5             # how often a waiter (tb run --wait) looks at the queue and the slots
+TURNS_KEEP = 100                    # projects kept in a resource's turns file (the longest unserved go first)
+TURNS_LOCK_SECONDS = 2.0            # how long a writer of the turns file waits for another one
 MIN_HEAD_PREFIX = 7                 # the shortest revision prefix `tb runs --head` accepts for a hash
 
 
@@ -195,10 +211,10 @@ def _try_slot(folder: str, name: str, index: int) -> int | None:
     return None
 
 
-def acquire(name: str, slots: int, folder: str, info: dict) -> Slot | None:
+def acquire(name: str, slots: int, folder: str, info: dict, tries: int = ACQUIRE_TRIES) -> Slot | None:
     """Take a free slot of the resource and note who holds it; None when all are taken."""
     ensure_folder(folder)
-    for attempt in range(ACQUIRE_TRIES):
+    for attempt in range(tries):
         for index in range(slots):
             fd = _try_slot(folder, name, index)
             if fd is None:
@@ -210,7 +226,7 @@ def acquire(name: str, slots: int, folder: str, info: dict) -> Slot | None:
             except OSError:
                 pass  # the lock counts; the note is only for the view
             return Slot(fd, index + 1, path)
-        if attempt + 1 < ACQUIRE_TRIES:
+        if attempt + 1 < tries:
             time.sleep(ACQUIRE_PAUSE_SECONDS)
     return None
 
@@ -258,12 +274,340 @@ def describe_holder(info: dict, now: float | None = None) -> str:
     return text
 
 
+Waiter = tuple[tuple[int, int], dict]   # a live ticket: its key (arrival time in ns, pid) and its note
+
+
+def project_key(note: dict) -> str:
+    """The project of a holder's or a waiter's note. A note without one was written by a board from before the
+    projects took turns: all of those count as one project ("")."""
+    project = note.get("project")
+    return project if isinstance(project, str) else ""
+
+
+def _turns_path(folder: str, name: str) -> str:
+    return os.path.join(folder, f"{name}.turns.json")
+
+
+def _is_time(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def read_turns(folder: str, name: str) -> dict[str, float]:
+    """When each project last took a slot of the resource: {project: time}; {} when nothing is noted."""
+    return {project: taken for project, taken in _read_info(_turns_path(folder, name)).items() if _is_time(taken)}
+
+
+def record_turn(folder: str, name: str, project: str, taken: float) -> None:
+    """Note that the project took a slot of the resource at that time, unless a later turn of it is noted. A
+    turns file that can't be written never fails the run: the order is then worked out without this turn."""
+    path = _turns_path(folder, name)
+    try:
+        with write_lock(wait=TURNS_LOCK_SECONDS, path=os.path.join(folder, f"{name}.turns.lock")):
+            turns = read_turns(folder, name)
+            if turns.get(project, 0.0) >= taken:
+                return
+            turns[project] = taken
+            kept = dict(sorted(turns.items(), key=lambda item: item[1])[-TURNS_KEEP:])
+            temp = f"{path}.{os.getpid()}.tmp"
+            try:
+                with open(temp, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(json.dumps(kept, indent=2, sort_keys=True) + "\n")
+                os.replace(temp, path)
+            finally:
+                with contextlib.suppress(OSError):
+                    os.remove(temp)  # still there only when it could not take the file's place
+    except (OSError, LockBusy):
+        pass
+
+
+def turns_now(folder: str, name: str, slots: int, keep: bool = False) -> dict[str, float]:
+    """
+    The turns file plus the turns of the current holders that never note their own: those of a board from before
+    the projects took turns (their note names no project). keep: such a turn is written into the turns file, so
+    that it still counts when the holder is gone. A holder that names its project notes its turn itself, once
+    it is sure to run (acquire_in_turn, `tb run`): its note alone says nothing, a slot is also taken for the
+    moment in which the free memory is measured.
+    """
+    turns = read_turns(folder, name)
+    for index in range(slots):
+        note = _read_info(_info_path(folder, name, index))
+        taken = note.get("started")
+        if "project" not in note and _is_time(taken) and taken > turns.get("", 0.0):
+            turns[""] = taken
+            if keep:
+                record_turn(folder, name, "", taken)
+    return turns
+
+
+def turn_order(waiting: list[Waiter], turns: dict[str, float]) -> list[Waiter]:
+    """
+    The waiters (in arrival order, as `queue` gives them) in the order they get a slot. The next slot goes to
+    the project that took one least recently (a project that never had one first; between such projects the one
+    whose waiter came first), and to that project's oldest waiter; the project then counts as served last.
+    """
+    last = dict(turns)
+    stamp = max(last.values(), default=0.0)
+    left = list(waiting)
+    order = []
+    while left:
+        first: dict[str, Waiter] = {}
+        for item in left:
+            first.setdefault(project_key(item[1]), item)
+        project = min(first, key=lambda key: (last.get(key, 0.0), first[key][0]))
+        order.append(first[project])
+        left.remove(first[project])
+        stamp += 1.0
+        last[project] = stamp
+    return order
+
+
+def in_turn(name: str, slots: int, folder: str) -> list[Waiter]:
+    """The live waiters of the resource in the order they get a slot (see turn_order)."""
+    return turn_order(queue(name, folder), turns_now(folder, name, slots))
+
+
+class Ticket:
+    """A waiter's place in the queue of a resource: its open, locked lock file and its note."""
+
+    def __init__(self, fd: int, key: tuple[int, int], lock_path: str, info_path: str):
+        self.fd, self.key, self.lock_path, self.info_path = fd, key, lock_path, info_path
+
+
+def _ticket_pattern(name: str) -> re.Pattern:
+    return re.compile(re.escape(name) + r"\.wait\.(\d+)\.(\d+)\.lock")
+
+
+def enqueue(folder: str, name: str, info: dict) -> Ticket:
+    """Put this process at the end of the resource's queue: a new ticket, locked by this process while it lives."""
+    ensure_folder(folder)
+    while True:
+        key = (time.time_ns(), os.getpid())
+        base = os.path.join(folder, f"{name}.wait.{key[0]:020d}.{key[1]}")
+        try:
+            with open(base + ".json", "w", encoding="utf-8", newline="\n") as f:
+                f.write(json.dumps(info) + "\n")
+        except OSError:
+            pass  # the lock counts; the note is only for the view
+        try:
+            fd = os.open(base + ".lock", os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o644)
+        except FileExistsError:
+            continue
+        except OSError as exc:
+            raise SlotsError(f"cannot create a queue ticket in {folder} ({exc}); set TB_SLOTS_DIR to a folder "
+                             "every agent on this machine can write") from exc
+        if _try_os_lock(fd):
+            # Between the file's creation and its lock another waiter may have taken it for a dead one and
+            # removed it: the ticket counts only when the locked file is still the one on disk.
+            with contextlib.suppress(OSError):
+                if os.path.samestat(os.fstat(fd), os.stat(base + ".lock")):
+                    return Ticket(fd, key, base + ".lock", base + ".json")
+            _os_unlock(fd)
+        os.close(fd)
+
+
+def leave(ticket: Ticket) -> None:
+    """Remove this process's ticket from the queue."""
+    with contextlib.suppress(OSError):
+        os.remove(ticket.info_path)
+    _os_unlock(ticket.fd)
+    with contextlib.suppress(OSError):
+        os.close(ticket.fd)
+    with contextlib.suppress(OSError):
+        os.remove(ticket.lock_path)
+
+
+def queue(name: str, folder: str) -> list[Waiter]:
+    """The live waiters of the resource in arrival order: (their key, their note). The tickets of waiters that
+    died (their lock is free) are removed on the way."""
+    pattern = _ticket_pattern(name)
+    try:
+        entries = os.listdir(folder)
+    except OSError:
+        return []
+    live = []
+    for entry in entries:
+        match = pattern.fullmatch(entry)
+        if not match:
+            continue
+        path = os.path.join(folder, entry)
+        info_path = path[:-len(".lock")] + ".json"
+        try:
+            fd = os.open(path, os.O_RDWR)
+        except OSError:
+            continue  # removed meanwhile
+        if _try_os_lock(fd):  # nobody holds it: its waiter is gone
+            _os_unlock(fd)
+            os.close(fd)
+            for stale in (info_path, path):
+                with contextlib.suppress(OSError):
+                    os.remove(stale)
+            continue
+        os.close(fd)
+        live.append(((int(match.group(1)), int(match.group(2))), _read_info(info_path)))
+    return sorted(live, key=lambda item: item[0])
+
+
+def acquire_in_turn(name: str, slots: int, folder: str, info: dict, min_free_mb: int = 0,
+                    timeout: float | None = None, report=None) -> Slot | None:
+    """
+    Queue for a slot of the resource and take it when this waiter is the next in turn (turn_order: the projects
+    take turns, a project's waiters go first come, first served), a slot is free and the free memory is at least
+    min_free_mb. None when timeout seconds passed first. info is the note of the ticket and then of the slot
+    (its "started" is set to the time the slot is taken, its "project" names whose turn this is). report(text)
+    is called when the reason to wait changes.
+    """
+    ticket = enqueue(folder, name, info)
+    deadline = None if timeout is None else time.monotonic() + timeout
+    said = None
+    try:
+        while True:
+            keys = [key for key, _note in turn_order(queue(name, folder), turns_now(folder, name, slots, keep=True))]
+            position = keys.index(ticket.key) + 1 if ticket.key in keys else 1
+            reason = f"{position - 1} waiting before this one" if position > 1 else None
+            if position == 1:
+                info["started"] = time.time()
+                slot = acquire(name, slots, folder, info, tries=1)
+                if slot is not None:
+                    free = free_memory_mb() if min_free_mb else None
+                    if free is None or free >= min_free_mb:
+                        # The turn is noted while the ticket is still in the queue: until then the others
+                        # still see this waiter as the next one.
+                        record_turn(folder, name, project_key(info), info["started"])
+                        return slot
+                    release(slot)
+                    reason = f"{free} MB of memory are free, {name} starts only with {min_free_mb} MB or more"
+                else:
+                    held = [describe_holder(note) for note in holders(name, slots, folder) if note is not None]
+                    reason = f"{name} {slots}/{slots} in use, held by {'; '.join(held) or 'another process'}"
+            if report is not None and reason != said:
+                report(reason)
+                said = reason
+            if deadline is not None and time.monotonic() >= deadline:
+                return None
+            time.sleep(WAIT_POLL_SECONDS if deadline is None
+                       else max(0.0, min(WAIT_POLL_SECONDS, deadline - time.monotonic())))
+    finally:
+        leave(ticket)
+
+
+def _end_group(child: subprocess.Popen, kill: bool) -> None:
+    """Ask the command's whole process group to end (kill: end it at once). On Windows, where a process gets no
+    chance to react anyway, its process tree is ended at once."""
+    if os.name == "nt":
+        from .winproc import no_window_flags
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(child.pid)], capture_output=True, timeout=30,
+                           creationflags=no_window_flags())
+        with contextlib.suppress(OSError):
+            child.kill()
+        return
+    with contextlib.suppress(OSError):
+        os.killpg(child.pid, signal.SIGKILL if kill else signal.SIGTERM)
+
+
+def _group_alive(pgid: int) -> bool:
+    """Whether a process of the group still lives (elsewhere than on Windows)."""
+    try:
+        os.killpg(pgid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True  # a member we may not signal: it lives
+    return True
+
+
+def _end_leftovers(pgid: int, kill_at: float | None) -> None:
+    """After the command itself ended: end what it left running in its group (SIGTERM, SIGKILL at kill_at or
+    STOP_SECONDS later). A group id is not given to a new process while the group exists, so this never
+    reaches a stranger."""
+    if os.name == "nt" or not _group_alive(pgid):
+        return
+    if kill_at is None:
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, signal.SIGTERM)
+        kill_at = time.monotonic() + STOP_SECONDS
+    while _group_alive(pgid) and time.monotonic() < kill_at:
+        time.sleep(0.05)
+    if _group_alive(pgid):
+        with contextlib.suppress(OSError):
+            os.killpg(pgid, signal.SIGKILL)
+
+
+WATCHDOG_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "groupwatch.py")
+WATCHDOG_WAIT_SECONDS = 5           # how long a finished run waits for its watchdog to exit
+
+
+class Watchdog:
+    """The watchdog of a running command (groupwatch.py): its process and the write end of its pipe."""
+
+    def __init__(self, process: subprocess.Popen, fd: int):
+        self.process, self.fd = process, fd
+        self.armed = False  # it was told the command's group
+
+    def say(self, word: str) -> None:
+        with contextlib.suppress(OSError):
+            os.write(self.fd, (word + "\n").encode("ascii"))
+
+    def close(self) -> None:
+        if self.fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(self.fd)
+            self.fd = -1
+
+
+def _start_watchdog() -> Watchdog | None:
+    """Start the watchdog that ends the command's group when this process dies first (groupwatch.py); None on
+    Windows or when it can't be started (the run goes on without it, with a note)."""
+    if os.name == "nt" or not sys.executable:
+        return None
+    try:
+        read, write = os.pipe()
+    except OSError as exc:
+        print(f"note: no watchdog for the command ({exc}); a hard kill of tb would leave it running",
+              file=sys.stderr)
+        return None
+    try:
+        # close_fds (the default) keeps the slot's lock and the write end out of it: only tb and the command
+        # hold the slot, only tb holds the write end.
+        process = subprocess.Popen([sys.executable, "-I", WATCHDOG_SCRIPT, str(STOP_SECONDS)], stdin=read,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        os.close(write)
+        print(f"note: no watchdog for the command ({exc}); a hard kill of tb would leave it running",
+              file=sys.stderr)
+        return None
+    finally:
+        os.close(read)
+    return Watchdog(process, write)
+
+
+def _finish_watchdog(watchdog: Watchdog | None, done: bool) -> None:
+    """Close the watchdog's pipe. done: the command's group has ended, or the command never started: the
+    watchdog exits and is collected. Else (this process is failing while the command may run) the watchdog ends
+    the group itself."""
+    if watchdog is None:
+        return
+    if done:
+        watchdog.say(groupwatch.DONE)
+    watchdog.close()
+    if done or not watchdog.armed:
+        try:
+            watchdog.process.wait(timeout=WATCHDOG_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            watchdog.process.kill()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                watchdog.process.wait(timeout=WATCHDOG_WAIT_SECONDS)
+
+
 def run_command(command, shell: bool, slot: Slot) -> int:
     """
     Run the command with this process's input and output and return its exit code (128 + the signal when a
-    signal ended it). The command inherits the slot's lock where the OS allows it. A termination of this
-    process is passed on: the command is asked to end, killed when it has not after STOP_SECONDS, and the code
-    is 128 + that signal.
+    signal ended it). The command runs in a process group of its own (a new session) and inherits the slot's
+    lock where the OS allows it. A termination of this process is passed on to the whole group: it is asked to
+    end, killed when it has not after STOP_SECONDS, and the code is 128 + that signal. An interrupt (Ctrl+C) is
+    passed on to the group as well. When the command ends, what it left running in its group is ended too.
+    Elsewhere than on Windows a watchdog (groupwatch.py) ends the group the same way when this process dies
+    without having ended it (SIGKILL), so the slot frees then too.
     """
     stopped: list[int] = []
     running: list[subprocess.Popen] = []
@@ -271,8 +615,7 @@ def run_command(command, shell: bool, slot: Slot) -> int:
     def stop(signum, _frame):
         stopped.append(signum)
         for child in running:
-            with contextlib.suppress(OSError):
-                child.terminate()
+            _end_group(child, kill=False)
 
     previous = {}
     for name in ("SIGTERM", "SIGHUP"):
@@ -280,16 +623,23 @@ def run_command(command, shell: bool, slot: Slot) -> int:
         if number is not None:
             with contextlib.suppress(ValueError, OSError):  # not in the main thread
                 previous[number] = signal.signal(number, stop)
+    kill_at = None
+    watchdog = None
+    done = False
     try:
+        watchdog = _start_watchdog()
         options: dict = {"shell": shell}
         if os.name != "nt":
             os.set_inheritable(slot.fd, True)
             options["pass_fds"] = (slot.fd,)
+            options["start_new_session"] = True
         child = subprocess.Popen(command, **options)
         running.append(child)
+        if watchdog is not None:
+            watchdog.say(str(child.pid))  # the group's id: the leader's pid (a new session)
+            watchdog.armed = True
         if stopped:  # the signal came while the command was being started
             stop(stopped[0], None)
-        kill_at = None
         while True:
             try:
                 code = child.wait(timeout=WAIT_STEP_SECONDS)
@@ -298,11 +648,18 @@ def run_command(command, shell: bool, slot: Slot) -> int:
                 if stopped and kill_at is None:
                     kill_at = time.monotonic() + STOP_SECONDS
                 elif kill_at is not None and time.monotonic() >= kill_at:
-                    with contextlib.suppress(OSError):
-                        child.kill()
+                    _end_group(child, kill=True)
             except KeyboardInterrupt:
-                continue  # the command got the interrupt too: wait for it to end
+                # The command's own group does not get the terminal's interrupt: pass it on, wait for the end.
+                if os.name != "nt":
+                    with contextlib.suppress(OSError):
+                        os.killpg(child.pid, signal.SIGINT)
+                continue
+        if os.name != "nt":
+            _end_leftovers(child.pid, kill_at)
+        done = True
     finally:
+        _finish_watchdog(watchdog, done)
         for number, handler in previous.items():
             with contextlib.suppress(ValueError, OSError):
                 signal.signal(number, handler)
@@ -358,8 +715,18 @@ def head_matches(recorded, wanted: str) -> bool:
     return len(wanted) >= MIN_HEAD_PREFIX and not wanted.isdigit() and recorded.startswith(wanted)
 
 
-def describe_run(entry: dict) -> str:
-    """One ledger line for people: when, resource, result, duration, revision, tree, who, command."""
+def is_custom(entry: dict, configured: str) -> bool:
+    """Whether a recorded run was a command of its own (`tb run <resource> -- <cmd>`), not the resource's
+    configured command. Runs recorded before the `custom` field existed are judged by their command."""
+    if isinstance(entry.get("custom"), bool):
+        return entry["custom"]
+    return entry.get("command") != configured
+
+
+def describe_run(entry: dict, configured: str | None = None, other: bool = False) -> str:
+    """One ledger line for people: when, resource, result, duration, revision, tree, who, command. With the
+    resource's configured command given, an entry without a `custom` field is judged by its command. other: the
+    run is of another repository (labelled so, and judged only by its own `custom` field)."""
     when = entry.get("ended")
     stamp = datetime.fromtimestamp(when).strftime("%Y-%m-%d %H:%M") if isinstance(when, (int, float)) else "?"
     code = entry.get("exit")
@@ -368,5 +735,7 @@ def describe_run(entry: dict) -> str:
     head = str(entry.get("head") or "no revision")
     head = head[:12] if len(head) > 12 and not head.isdigit() else head
     tree = {True: "uncommitted changes", False: "clean"}.get(entry.get("dirty"), "tree unknown")
-    return (f"{stamp}  {entry.get('resource', '?')}  {result}  {seconds // 60}m{seconds % 60:02d}s  {head} "
+    custom = entry.get("custom") is True if configured is None else is_custom(entry, configured)
+    kind = (" (other repository)" if other else "") + (" (custom command)" if custom else "")
+    return (f"{stamp}  {entry.get('resource', '?')}{kind}  {result}  {seconds // 60}m{seconds % 60:02d}s  {head} "
             f"({tree})  by {entry.get('by') or '?'}  [{entry.get('command', '')}]")

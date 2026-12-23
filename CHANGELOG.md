@@ -7,6 +7,58 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.14.0 - 2026-12-23
+
+Heavy commands queue for their slot, and the projects of one machine take turns. Before, `tb run` never waited:
+an agent that got `BUSY` tried again on its own timer, and a project whose agents asked more often kept another
+project out of a shared slot for hours.
+
+- **`tb run --wait` queues.** It puts a ticket into the machine's slots folder, held by an OS lock like a slot,
+  and runs the command when it is the next in turn and the memory floor is met. Meanwhile it prints `WAITING for
+  suite: ...` whenever the reason changes. `--timeout S` gives up after S seconds (exit 75, nothing was run). A
+  waiter that dies leaves a ticket nobody holds; the next one to look removes it.
+- **The projects take turns.** A free slot goes to the project that had one of this resource least recently,
+  and to that project's oldest waiter. One project alone is served first come, first served. A second project
+  with one short run waits for the run that holds the slot, not for every waiter of the first project. The
+  slots folder notes each project's last turn in `<resource>.turns.json`.
+- **A run without `--wait` does not jump the queue**: while others wait it ends with `BUSY`, as it does without
+  a free slot.
+- **`tb slots` lists who waits**, in the order they get the slot.
+- **Ending a run ends everything it started.** The command runs in a process group of its own. A `tb run` that
+  is ended takes the whole group with it, also what the command left running when it ended by itself. Elsewhere
+  than on Windows a small watchdog (`taskboard/groupwatch.py`) does the same when `tb` itself is killed hard, so
+  a killed run no longer keeps the slot.
+- **A command of its own is no pass of the resource.** `tb run suite -- <command>` is recorded as a custom
+  command, and `tb runs suite --head <revision>` counts only the resource's own command. `tb runs --all` labels
+  the runs of other repositories.
+
+**For the agents**
+
+- Executors and reviewers: run a heavy command as `tb run --wait --by "<role> <task id>" <resource>` in the
+  background and go on with other work until it ends. No retry loops (`AI/Testing.md`, "Heavy commands take a
+  slot").
+- Reviewers: `tb runs <resource> --head <revision>` exits 1 when only a command of its own passed on that
+  head. Run the full suite then.
+- Supervisor: `tb slots` shows who holds a slot and who waits, with the folder of each. An agent that waits is
+  not stuck; do not stop the run that holds the slot.
+
+**Upgrade steps**
+
+- Nothing to restart for the board. Agents that are running keep their old instructions until they end; a run
+  they start without `--wait` still works and ends with `BUSY` while others wait.
+- Several projects on one machine: update all of them. A project on an older version does not queue, so its
+  retries lose against every waiter. Projects that share a resource name share its slots and must agree on the
+  number of slots: `tb slots set <resource> --slots N` writes it for the machine.
+- A command that leaves a process behind on purpose (a server that should keep running after `tb run` ends):
+  that process is now ended with the run. Start it outside `tb run`, or let it leave the group (`setsid`).
+- A project that built a queue of its own into `.claude/board/taskboard/slots.py`: the upgrade reports the
+  edited files. Take the new files; tickets named `<resource>.wait.<time>.<pid>.lock` are read by both, so the
+  two versions queue together meanwhile, and a holder or waiter that names no project counts as one project.
+
+**Settings**
+
+- None. The option is `tb run --wait [--timeout S]`.
+
 ## 1.13.0 - 2026-12-11
 
 A long-running task file stays short: `tb fold` moves its closed history into a history file, word for word.

@@ -56,7 +56,7 @@ The zip's `SETUP.md` is written for your answers and lists the exact commands. I
 4. Fill in `AI/Context.md`: what the project is, its structure, its coding rules, how to test, build and
    deploy. Every executor and reviewer reads it at the start of every run, so keep it short and binding.
 5. Name the commands that are heavy on your machine, above all the full test suite, as `resources` in
-   `.claude/board/board.json`. Agents then run them one at a time (`tb run`), however many of them work.
+   `.claude/board/board.json`. Agents then run them one at a time (`tb run --wait`), however many of them work.
 6. `python .claude/board/tb.py me <your name>`, commit, push.
 
 What you now have in the project:

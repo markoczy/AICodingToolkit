@@ -56,9 +56,11 @@ Optional: give the web board the project's look by dropping a mark, a favicon an
 
 Name the commands that are heavy on your machine, above all the full test suite, as `resources` in
 `.claude/board/board.json`, e.g. `"resources": {"suite": {"command": "<the command that runs every test>"}}`.
-Agents then run them through `tb run suite`, one at a time on a machine however many agents work, and the
+Agents then run them through `tb run --wait suite`, one at a time on a machine however many agents work, and the
 reviewer does not repeat a suite that already passed on the same head (`.claude/board/README.md`, "Slots for
-heavy commands"). Without the key nothing is limited.
+heavy commands"). Without the key nothing is limited. Several projects on one machine that use the same
+resource name share its slots and take turns: keep the name `suite` for a suite the machine carries only one
+of, and choose another name for a command that may run beside it.
 
 Review `.claude/agents/*.md` once: the templates speak of tests, docs and data in general terms; add the one or
 two project-specific lines that matter (e.g. the test command, the reference data agents may use read-only).

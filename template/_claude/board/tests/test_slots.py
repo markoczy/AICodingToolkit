@@ -3,6 +3,7 @@ Tests for the slots of heavy commands (taskboard/slots.py) and their commands `t
 (cli.py). Each test has its own slots folder (conftest: TB_SLOTS_DIR); the locks are real OS locks and the
 commands real child processes.
 """
+import contextlib
 import json
 import os
 import signal
@@ -25,27 +26,37 @@ RESOURCES = {"suite": {"slots": 1, "command": f'"{sys.executable}" -c "print(\'r
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
 
 
-@pytest.fixture
-def repo(tmp_path):
-    (tmp_path / ".claude" / "board").mkdir(parents=True)
+def make_repo(tree):
+    """A project's files in the folder: the board's config with the resources, and the task folders."""
+    (tree / ".claude" / "board").mkdir(parents=True)
     for state in STATES:
-        (tmp_path / "AI" / "Tasks" / state).mkdir(parents=True)
-        (tmp_path / "AI" / "Tasks" / state / ".gitkeep").write_text("", encoding="utf-8")
+        (tree / "AI" / "Tasks" / state).mkdir(parents=True)
+        (tree / "AI" / "Tasks" / state / ".gitkeep").write_text("", encoding="utf-8")
     config = {"main_branch": "master", "resources": RESOURCES,
               "sources": [{"name": "tasks", "root": "AI/Tasks", "prefix": "T", "editable": True}]}
-    (tmp_path / ".claude" / "board" / "board.json").write_text(json.dumps(config), encoding="utf-8")
-    return tmp_path
+    (tree / ".claude" / "board" / "board.json").write_text(json.dumps(config), encoding="utf-8")
+    return tree
 
 
-@pytest.fixture
-def git_repo(repo, monkeypatch):
+def git_init(tree):
     def git(*args):
-        subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+        subprocess.run(["git", *args], cwd=tree, check=True, capture_output=True)
     git("init", "-q", "-b", "master")
     git("config", "user.email", "test@example.invalid")
     git("config", "user.name", "Test")
     git("add", "-A")
     git("commit", "-q", "-m", "init")
+    return tree
+
+
+@pytest.fixture
+def repo(tmp_path):
+    return make_repo(tmp_path)
+
+
+@pytest.fixture
+def git_repo(repo, monkeypatch):
+    git_init(repo)
     monkeypatch.chdir(repo)
     return repo
 
@@ -296,18 +307,19 @@ class TestRun:
         assert wait_until(lambda: pid_file.exists() and pid_file.read_text() != "")
         return holder, int(pid_file.read_text())
 
-    @pytest.mark.skipif(os.name == "nt", reason="a command inherits the lock only where locks follow the handle")
-    def test_a_killed_run_leaves_the_slot_to_its_command(self, git_repo, tmp_path):
+    @pytest.mark.skipif(os.name == "nt", reason="the watchdog of a run is POSIX")
+    def test_a_killed_run_ends_its_command_and_frees_the_slot(self, git_repo, tmp_path):
+        # The command does not run on with the slot: the run's watchdog ends it.
         holder, child = self.start_sleeper(git_repo, tmp_path)
         holder.kill()
         holder.wait(timeout=20)
         try:
-            time.sleep(0.3)
-            assert in_use("suite") == 1                      # the command still runs: the slot stays taken
-            assert tb(git_repo, "run", "suite") == slots.BUSY_EXIT
+            assert wait_until(lambda: not alive(child), 5)
+            assert wait_until(lambda: in_use("suite") == 0, 5)
+            assert tb(git_repo, "run", "suite") == 0
         finally:
-            os.kill(child, signal.SIGKILL)
-        assert wait_until(lambda: in_use("suite") == 0)
+            with contextlib.suppress(OSError):
+                os.kill(child, signal.SIGKILL)
 
     def test_too_little_free_memory_is_busy(self, git_repo, monkeypatch, capfd):
         monkeypatch.setattr(slots, "free_memory_mb", lambda: 99)
@@ -407,6 +419,61 @@ class TestRunsCommand:
         assert tb(git_repo, "runs", "suite", "--head", head_of(git_repo)[:8]) == 0
         out = capfd.readouterr().out
         assert "suite  passed" in out and f"suite passed on {head_of(git_repo)[:8]} with a clean tree." in out
+
+    def test_a_command_of_its_own_never_counts_as_the_resource_passing(self, git_repo, capfd):
+        ok = sys.executable, "-c", "pass"
+        assert tb(git_repo, "run", "suite", "--", *ok) == 0
+        assert tb(git_repo, "run", "suite", "--", sys.executable, "-c", "import no_such_module_for_this_test") == 1
+        capfd.readouterr()
+        assert tb(git_repo, "runs", "suite", "--head", head_of(git_repo)) == 1
+        out = capfd.readouterr().out
+        assert "(custom command)  passed" in out and "(custom command)  failed (exit 1)" in out
+        assert "does not count" in out
+        assert tb(git_repo, "run", "suite") == 0
+        assert tb(git_repo, "runs", "suite", "--head", head_of(git_repo)) == 0
+
+    def test_ledger_entries_from_before_the_custom_field_are_judged_by_their_command(self, git_repo, capfd):
+        assert tb(git_repo, "run", "suite", "--", sys.executable, "-c", "pass") == 0
+        scratch = slots.read_runs(slots.slots_dir())[-1]
+        scratch.pop("custom")  # an entry as older boards wrote it
+        slots.record_run(slots.slots_dir(), scratch)
+        assert tb(git_repo, "runs", "suite", "--head", head_of(git_repo)) == 1
+        assert tb(git_repo, "run", "suite") == 0
+        legacy = slots.read_runs(slots.slots_dir())[-1]
+        legacy.pop("custom")
+        slots.record_run(slots.slots_dir(), legacy)
+        assert slots.is_custom(legacy, legacy["command"]) is False
+        assert tb(git_repo, "runs", "suite", "--head", head_of(git_repo)) == 0
+
+    def test_dash_dash_is_custom_even_when_the_words_equal_the_configured_command(self, git_repo, capfd):
+        board = git_repo / ".claude" / "board" / "board.json"
+        config = json.loads(board.read_text(encoding="utf-8"))
+        config["resources"]["suite"]["command"] = f"{sys.executable} -c pass"
+        board.write_text(json.dumps(config), encoding="utf-8")
+        for git in (["add", "-A"], ["commit", "-q", "-m", "plain command"]):
+            subprocess.run(["git", *git], cwd=git_repo, check=True, capture_output=True)
+        assert tb(git_repo, "run", "suite", "--", sys.executable, "-c", "pass") == 0
+        assert slots.read_runs(slots.slots_dir())[-1]["custom"] is True
+        capfd.readouterr()
+        assert tb(git_repo, "runs", "suite", "--head", head_of(git_repo)) == 1
+        assert "(custom command)  passed" in capfd.readouterr().out
+        assert tb(git_repo, "run", "suite") == 0
+        assert slots.read_runs(slots.slots_dir())[-1]["custom"] is False
+        assert tb(git_repo, "runs", "suite", "--head", head_of(git_repo)) == 0
+
+    def test_a_legacy_entry_of_another_command_is_labelled_in_listings(self, git_repo, capfd):
+        head = head_of(git_repo)
+        base = {"resource": "suite", "exit": 0, "started": 1, "ended": 2, "seconds": 1.0, "by": "x",
+                "project": cli.backend(json.loads((git_repo / ".claude" / "board" / "board.json").read_text()))
+                .work_state(os.getcwd()).get("project"), "head": head, "dirty": False}
+        slots.record_run(slots.slots_dir(), {**base, "command": "python -c pass"})
+        slots.record_run(slots.slots_dir(), {**base, "command": RESOURCES["suite"]["command"]})
+        capfd.readouterr()
+        assert tb(git_repo, "runs", "suite", "--head", head) == 0
+        lines = [ln for ln in capfd.readouterr().out.splitlines() if "suite" in ln and "passed" in ln]
+        assert sum("(custom command)" in ln for ln in lines) == 1
+        assert tb(git_repo, "runs", "suite") == 0
+        assert capfd.readouterr().out.count("(custom command)") == 1
 
     def test_a_failed_or_a_dirty_run_does_not_count(self, git_repo, capfd):
         assert tb(git_repo, "run", "suite", "--", sys.executable, "-c", "import sys; sys.exit(1)") == 1

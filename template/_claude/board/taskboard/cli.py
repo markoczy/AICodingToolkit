@@ -1279,8 +1279,10 @@ def _resource(config: dict, name: str) -> dict:
 def cmd_run(config: dict, args) -> int:
     """
     Run a heavy command in a slot of its resource (slots.py): the command's own exit code, or slots.BUSY_EXIT
-    when no slot is free or the machine has too little free memory (nothing was run then; run it again later).
-    The run is recorded in the machine's ledger with the revision it ran on.
+    when no slot is free, others wait in the queue or the machine has too little free memory (nothing was run
+    then). With --wait it queues for the slot instead (the projects of the machine take turns, inside a project
+    first come, first served), until --timeout seconds have passed (then BUSY_EXIT). The run is recorded in the
+    machine's ledger with the revision it ran on.
     """
     resource = _resource(config, args.name)
     # argparse keeps or drops the separating '--' depending on the Python version
@@ -1290,33 +1292,60 @@ def cmd_run(config: dict, args) -> int:
                        f"command after '--' (got {' '.join(words)!r})")
     if words:
         command, shell, shown = words, False, " ".join(words)
+        custom = True  # any '--' command is a run of its own, even when it spells the configured one
     elif resource["command"]:
         command, shell, shown = resource["command"], True, resource["command"]
+        custom = False
     else:
         raise CliError(f"resources.{args.name} has no command in board.json: give one after '--' "
                        f"(tb run {args.name} -- <command>)")
+    if args.timeout is not None and (not args.wait or args.timeout < 0):
+        raise CliError("--timeout goes with --wait and is a number of seconds of at least 0")
+    again = ("Run it as tb run --wait to queue for the slot, or the same command again later (tb slots shows "
+             "the state).")
     try:
         folder = slots.slots_dir()
         slots.ensure_folder(folder)
         count, floor, _own = slots.limits(resource, args.name, folder)
         cwd = os.getcwd()
         by = args.by or os.path.basename(cwd) or "someone"
-        started = time.time()
-        slot = slots.acquire(args.name, count, folder, {"by": by, "pid": os.getpid(), "started": started,
-                                                        "cwd": cwd, "command": shown})
+        # whose turn it is: the project as the ledger names it (shared by its worktrees), else this folder
+        project = backend(config).work_state(cwd).get("project") or cwd
+        info = {"by": by, "pid": os.getpid(), "started": time.time(), "cwd": cwd, "command": shown,
+                "project": project}
+        waiting: list = []
+        if args.wait:
+            waited = time.monotonic()
+            slot = slots.acquire_in_turn(
+                args.name, count, folder, info, floor, args.timeout,
+                lambda reason: print(f"WAITING for {args.name}: {reason or 'next in turn'}.", flush=True))
+            if slot is None:
+                print(f"BUSY: waited {int(time.monotonic() - waited)} s (--timeout) for {args.name}. Nothing was "
+                      f"run.", flush=True)
+                return slots.BUSY_EXIT
+        else:
+            waiting = slots.in_turn(args.name, count, folder)
+            slot = None if waiting else slots.acquire(args.name, count, folder, info)
     except slots.SlotsError as exc:
         raise CliError(str(exc)) from exc
     if slot is None:
-        held = [slots.describe_holder(info) for info in slots.holders(args.name, count, folder) if info is not None]
+        if waiting:
+            print(f"BUSY: {len(waiting)} waiting for {args.name} in the queue (tb run --wait), next "
+                  f"{slots.describe_holder(waiting[0][1])}. Nothing was run. {again}", flush=True)
+            return slots.BUSY_EXIT
+        held = [slots.describe_holder(note) for note in slots.holders(args.name, count, folder) if note is not None]
         print(f"BUSY: {args.name} {count}/{count} in use, held by {'; '.join(held) or 'another process'}. Nothing "
-              f"was run. Run the same command again in a few minutes (tb slots shows the state).", flush=True)
+              f"was run. {again}", flush=True)
         return slots.BUSY_EXIT
+    started = info["started"]
     try:
-        free = slots.free_memory_mb() if floor else None
+        free = slots.free_memory_mb() if floor and not args.wait else None
         if free is not None and free < floor:
             print(f"BUSY: {free} MB of memory are free, {args.name} starts only with {floor} MB or more. Nothing "
-                  f"was run. Run the same command again in a few minutes (tb slots shows the state).", flush=True)
+                  f"was run. {again}", flush=True)
             return slots.BUSY_EXIT
+        if not args.wait:  # a waiter noted its turn when it took the slot
+            slots.record_turn(folder, args.name, project, started)
         state = backend(config).work_state(cwd)
         sys.stdout.flush()
         try:
@@ -1326,7 +1355,8 @@ def cmd_run(config: dict, args) -> int:
     finally:
         slots.release(slot)
     ended = time.time()
-    slots.record_run(folder, {"resource": args.name, "command": shown, "exit": code, "started": started,
+    slots.record_run(folder, {"resource": args.name, "command": shown, "custom": custom, "exit": code,
+                              "started": started,
                               "ended": ended, "seconds": round(ended - started, 1), "by": by, "cwd": cwd,
                               "project": state.get("project"), "head": state.get("head"),
                               "dirty": state.get("dirty")})
@@ -1373,6 +1403,8 @@ def cmd_slots(config: dict, args) -> int:
             for number, info in enumerate(held, 1):
                 if info is not None:
                     print(f"  slot {number}: {slots.describe_holder(info)}")
+            for number, (_key, info) in enumerate(slots.in_turn(name, count, folder), 1):
+                print(f"  waiting {number}: {slots.describe_holder(info)}")
         print(f"Free memory: {f'{free} MB' if free is not None else 'unknown on this system'}. "
               f"Slots folder: {folder}")
     except slots.SlotsError as exc:
@@ -1393,21 +1425,32 @@ def cmd_runs(config: dict, args) -> int:
     runs = [r for r in slots.read_runs(slots.slots_dir())
             if (args.all or project is None or r.get("project") == project)
             and (not args.name or r.get("resource") == args.name)]
+
+    def other(run):
+        return project is not None and run.get("project") != project
+
+    def configured_of(run):
+        # another repository's run is never judged by this repository's command (its own `custom` field counts)
+        known = config["resources"].get(run.get("resource"))
+        return (known["command"] or "") if known and not other(run) else None
+
     if args.head:
         on_head = [r for r in runs if slots.head_matches(r.get("head"), args.head)]
-        good = [r for r in on_head if r.get("exit") == 0 and r.get("dirty") is False]
+        good = [r for r in on_head if r.get("exit") == 0 and r.get("dirty") is False
+                and not slots.is_custom(r, configured_of(r))]
         for run in reversed(on_head[-args.last:]):
-            print(slots.describe_run(run))
+            print(slots.describe_run(run, configured_of(run), other(run)))
         if good:
             print(f"{args.name} passed on {args.head} with a clean tree.")
             return 0
-        print(f"No run of {args.name} that passed on {args.head} with a clean tree is recorded on this machine.")
+        print(f"No run of {args.name} that passed on {args.head} with a clean tree is recorded on this machine "
+              f"(a run of a command of its own, tb run {args.name} -- <command>, does not count).")
         return 1
     if not runs:
         print("No runs recorded" + (f" for {args.name}" if args.name else "") + " on this machine.")
         return 0
     for run in reversed(runs[-args.last:]):
-        print(slots.describe_run(run))
+        print(slots.describe_run(run, configured_of(run), other(run)))
     return 0
 
 
@@ -1612,7 +1655,12 @@ def build_parser() -> argparse.ArgumentParser:
                                                                   "processes) that started the watcher ends")
     p.set_defaults(func=cmd_watch)
     p = sub.add_parser("run", help="run a heavy command in a slot of its resource (board.json resources); exit "
-                                   f"{slots.BUSY_EXIT} = busy, nothing was run, try again later")
+                                   f"{slots.BUSY_EXIT} = busy, nothing was run; --wait queues for the slot")
+    p.add_argument("--wait", action="store_true", help="queue for the slot and run when it is this one's turn, "
+                                                       "instead of a BUSY exit (the projects of the machine take "
+                                                       "turns; inside a project first come, first served)")
+    p.add_argument("--timeout", type=float, help=f"with --wait: give up after this many seconds of waiting (exit "
+                                                 f"{slots.BUSY_EXIT}, nothing was run)")
     p.add_argument("name", help="the resource, e.g. suite")
     p.add_argument("--by", help="who runs it, for the slot's holder and the ledger, e.g. 'executor T012' "
                                 "(default: the name of the current folder)")

@@ -115,9 +115,9 @@ you read anything). A task too large for it loops: compact, read the same files 
   port.
 - Save tokens: reuse what you already computed, avoid repeated full test runs or rebuilds, don't poll idly.
   Stop and report on a design question instead of guessing.
-- The full test suite and the other commands this project lists as heavy run only through `tb run`, which lets
-  one in when the machine has room (`AI/Testing.md`, "Heavy commands take a slot"). `BUSY` means: nothing ran,
-  try again in a few minutes.
+- The full test suite and the other commands this project lists as heavy run only through `tb run --wait`, in
+  the background: it queues for the machine's slot and runs the command when it is your turn (`AI/Testing.md`,
+  "Heavy commands take a slot"). No retry loops of your own.
 - Never write to real data files or production data. Tests use temporary files{{#if analyst}}; if you need real data to
   measure something, open a local copy **read-only** (on Windows, copy it into a scratch directory first if
   another process holds it){{/if}}. No live network calls in tests.

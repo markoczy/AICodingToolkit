@@ -47,10 +47,10 @@ the watcher use only the standard library; the web board needs Flask and markdow
 | `section ID NAME --text/--file` | rewrite Problem, Approach or Acceptance |
 | `serve [--no-update] [--port N] [--idle-exit MIN] [--no-commit]` | run the web board; it updates the checkout periodically unless `--no-update`; `--idle-exit MIN` stops it after MIN minutes without any request (the watcher starts its board so; by hand: no idle exit); it commits its own answers and notes when `local.json` has `board_commits` on, unless `--no-commit` (see Board commits) |
 | `watch [--for DEV] [--once] [--quiet S] [--hold S] [--no-server] [--no-update] [--update-seconds N] [--port N] [--no-parent-check]` | update the checkout periodically, wait for input for the supervisor (with `--for DEV`: for that dev's coordinator, see Coordinator watcher), print it, exit; `--quiet` and `--hold` override `watch.quiet_seconds` and `watch.hold_seconds` for this watcher; it stops when its session ends unless `--no-parent-check` (see Lifecycle) |
-| `run [--by WHO] RESOURCE [-- COMMAND ...]` | run a heavy command in a slot of its resource (see Slots for heavy commands): the resource's `command` of `board.json`, or the one after `--`. Exit code: the command's own; `75` with a `BUSY: ...` line when no slot is free or free memory is under the floor (nothing was run). The run is recorded in the machine's ledger. Options go before the resource |
-| `slots` | the resources, how many of each one's slots are in use and by whom, the free memory and the slots folder |
+| `run [--by WHO] [--wait [--timeout S]] RESOURCE [-- COMMAND ...]` | run a heavy command in a slot of its resource (see Slots for heavy commands): the resource's `command` of `board.json`, or the one after `--`. `--wait`: queue for the slot and run when it is this one's turn (the projects of the machine take turns; inside a project first come, first served); `--timeout S` gives up after S seconds of waiting (exit `75`). Exit code: the command's own; `75` with a `BUSY: ...` line when (without `--wait`) no slot is free, others wait in the queue or free memory is under the floor (nothing was run). The run is recorded in the machine's ledger. Options go before the resource |
+| `slots` | the resources, how many of each one's slots are in use and by whom, who waits for one (in the order they get it), the free memory and the slots folder |
 | `slots set RESOURCE [--slots N] [--min-free-mb MB] [--clear]` | this machine's own number of slots and memory floor of a resource (`machine.json` in the slots folder); `--clear` goes back to `board.json`'s values |
-| `runs [RESOURCE] [--head REV] [--last N] [--all]` | the recorded runs of this repository, newest first (`--all`: of every repository on the machine). With `--head`: exit 0 when the resource passed on that revision with a clean tree, else 1; REV is a commit hash, at least 7 of its first characters, or an svn revision number |
+| `runs [RESOURCE] [--head REV] [--last N] [--all]` | the recorded runs of this repository, newest first (`--all`: of every repository on the machine; their runs are labelled `(other repository)` and judged only by their own `custom` field). With `--head`: exit 0 when the resource's own command passed on that revision with a clean tree (a `tb run <resource> -- <command>` never counts, even when the words equal the configured command), else 1; REV is a commit hash, at least 7 of its first characters, or an svn revision number |
 | `done "MESSAGE" [--no-push]` | the supervisor's end of a wake: the check (any problem: printed, exit 1, nothing committed), then one commit of the task files (`watch.update_paths`, plus the `handover` file when it lies outside them) through the vcs backend: git `add -A` of those paths, commit and push (`--no-push`: commit only); svn `add --force` and commit. The message gets the prefix `tasks: ` unless it has it. Refused off the main line like every write; nothing to commit: says so, exit 0. Prints `committed a1b2c3d (tasks: ...); pushed` / `committed r57 (tasks: ...)` |
 
 States can be given as `02-Ready`, `02`, `2` or `ready`. Every write command takes `--by` (default
@@ -479,9 +479,9 @@ overloads the machine is not their number but a few commands: the full test suit
 data rebuild. A project names those as `resources` in `board.json`, and the agents run them through `tb run`:
 
 ```bash
-tb run --by "executor T012" suite                 # the resource's command from board.json
-tb run suite -- python -m pytest test/ -q -n 6    # a command of its own in the same slot
-tb slots                                          # who holds what, and the free memory
+tb run --wait --by "executor T012" suite          # the resource's command from board.json, queued for the slot
+tb run --wait suite -- python -m pytest test/ -q  # a command of its own in the same slot
+tb slots                                          # who holds what, who waits, and the free memory
 tb runs suite --head 1d98eafb                     # did the suite pass on this head? exit 0 = yes
 ```
 
@@ -495,11 +495,29 @@ tb runs suite --head 1d98eafb                     # did the suite pass on this h
   a folder that cannot be used fails the run with an error, it never runs unguarded.
 - **A slot is an OS lock** on `<resource>.<n>.lock`, held by the running `tb run`. The OS releases it when that
   process ends, so there is no time limit to guess and a crashed agent holds nothing. Elsewhere than on Windows
-  the command inherits the lock: it stays taken while the command lives, also when `tb` itself was killed. On
-  Windows a killed `tb run` frees the slot although its command may still run.
-- **Nothing waits in a queue.** Without a free slot `tb run` prints `BUSY: suite 1/1 in use, held by executor
-  T003 (pid 4711) since 17:02, 4 min, in <folder>` and ends with exit code 75; nothing was run, and the agent
-  gives the same command again later. An agent command has a time limit that waiting would use up.
+  the command inherits the lock: it stays taken while a process of the command lives; a `tb` that is killed
+  takes its command with it (the watchdog, below), so the slot frees. On Windows a killed `tb run` frees the
+  slot although its command may still run.
+- **`--wait` queues.** `tb run --wait` puts a ticket into the slots folder (`<resource>.wait.<time>.<pid>.lock`,
+  OS-locked by the waiting `tb run`, with a `.json` note) and takes a free slot when it is the next in turn and
+  the memory floor is met; meanwhile it prints `WAITING for suite: suite 1/1 in use, held by ...` or `WAITING
+  for suite: 2 waiting before this one.` whenever the reason changes. A ticket whose lock is free belongs to a
+  waiter that died (killed, its session gone) and is removed by whoever looks next, so a dead waiter never
+  blocks the queue. `--timeout S` gives up after S seconds (exit 75, nothing was run). Agents run heavy commands
+  with `--wait` in the background instead of retry loops of their own: a retry on a timer loses against every
+  waiter in the queue.
+- **The projects of a machine take turns.** A free slot goes to the project that had one of this resource
+  least recently (a project that never had one first), and to that project's oldest waiter. One project alone
+  is therefore served first come, first served, and a project with many agents cannot keep another project's
+  single run out: it waits for the run that holds the slot, not for the whole queue. A project is the
+  repository (git: shared by all its worktrees; svn: the repository's UUID). `<resource>.turns.json` in the
+  slots folder notes when each project last took a slot; every waiter works the order out from the same files,
+  and `tb slots` lists the waiters in that order. A waiter that is next in turn but short of memory keeps its
+  place, and the others wait behind it.
+- **Without `--wait` nothing waits.** Without a free slot `tb run` prints `BUSY: suite 1/1 in use, held by
+  executor T003 (pid 4711) since 17:02, 4 min, in <folder>` and ends with exit code 75; nothing was run. It does
+  not jump the queue either: while others wait with `--wait`, it is `BUSY` as well (`BUSY: 1 waiting for suite
+  in the queue ...`).
 - **The memory floor** (`min_free_mb`) is measured when the command is about to start (Linux: `MemAvailable`;
   Windows: available physical memory; macOS: free, inactive and speculative pages). Below it the answer is
   `BUSY` as well. Where it cannot be measured there is no floor. It is a check at the start, not a limit on
@@ -507,15 +525,31 @@ tb runs suite --head 1d98eafb                     # did the suite pass on this h
   protection as well (on Linux `earlyoom` or `systemd-oomd`).
 - **The machine decides the numbers.** `board.json` holds the project's defaults; `tb slots set suite --slots 1
   --min-free-mb 4000` writes this machine's own values into `machine.json` in the slots folder, for every
-  worktree and project on it.
+  worktree and project on it. Projects that share a resource name share its slots, so they must agree on the
+  number of slots: set it with `tb slots set` when their `board.json` files differ.
 - **The ledger** (`runs.jsonl` in the slots folder, the newest 500 runs) records each run: resource, command,
   exit code, duration, who, and the revision it ran on with whether the tree was clean (git: the commit, and
   untracked files count as changes; svn: the working copy's revision, so run `svn update` after a commit when
-  the revision matters). `tb runs <resource> --head <revision>` is how a reviewer sees that the suite already
+  the revision matters). A command of its own (`tb run suite -- <command>`) is recorded with `"custom": true`,
+  listed as `(custom command)` and never counts as the resource passing (an entry from before the field existed
+  is judged by its command). `tb runs <resource> --head <revision>` is how a reviewer sees that the suite already
   passed on the head it reviews. The ledger is evidence between the agents of one machine, not a security
   boundary.
-- A `tb run` that is ended (SIGTERM) asks its command to end, kills it after 10 seconds, and records the run
-  with exit code 143.
+- **The command runs in a process group of its own** (a new session; on Windows: its process tree). A `tb run`
+  that is ended (SIGTERM, SIGHUP) asks the whole group to end (SIGTERM), kills the group after 10 seconds, and
+  records the run with exit code 143; Ctrl+C is passed on to the group as SIGINT. When the command ends,
+  whatever it left running in its group is ended the same way, so no stray worker keeps the slot's lock or the
+  machine busy (a configured `cd dir && python -m pytest ...` runs under a shell, and signalling only the shell
+  would leave pytest and its workers running). A command that must outlive the run has to leave the group
+  itself (`setsid`). The command has no controlling terminal: it must not read from the keyboard.
+- **A hard kill of `tb` ends the command too** (elsewhere than on Windows). Because the command runs in a
+  session of its own, a SIGKILL to `tb` or to `tb`'s process group (a harness stopping a background task) does
+  not reach it. Each `tb run` therefore starts a small watchdog (`taskboard/groupwatch.py`, standard library
+  only) in a session of its own, without the slot's lock, reading a pipe whose write end only `tb` holds: `tb`
+  writes the command's group id into it, and `done` once the command and its leftovers have ended. When the
+  pipe ends without `done` (`tb` died), the watchdog ends the group as above (SIGTERM, SIGKILL after 10
+  seconds) and exits; the slot frees and the next waiter starts. After a normal run `tb` collects the watchdog,
+  so nothing stays behind. A watchdog that cannot be started (a note on stderr) leaves the run without it.
 
 The rule for the agents is in `AI/Testing.md` ("Heavy commands take a slot").
 
@@ -627,7 +661,9 @@ Who ends when (no process outlives its session for long, and the port is free ag
     session.py        the watcher's parent-process check (exit 4)
     idle.py           the idle exit of a watcher-started board
     winproc.py        no console window for git/svn children on Windows
-    slots.py          slots for heavy commands, this machine's values and the run ledger (tb run, slots, runs)
+    slots.py          slots for heavy commands, their queue and the projects' turns, this machine's values and
+                      the run ledger (tb run, slots, runs)
+    groupwatch.py     the watchdog of a tb run: ends the command's process group when tb itself is killed
     vcs/              the version control backends: __init__.py (interface, review field), git.py, svn.py
     web/              Flask app, templates, static (base.css holds the colour tokens), options.py (question options)
   tests/              pytest suite: python -m pytest .claude/board/tests -q (throw-away git and svn repositories)
