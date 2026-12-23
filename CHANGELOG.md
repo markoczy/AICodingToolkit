@@ -7,6 +7,44 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.15.0 - 2026-12-23
+
+The reload hook no longer gives the supervisor role to agents. A subagent inherits its parent's project
+directory, transcript path and environment, so after a compaction of its own the hook took it for the
+supervisor and printed the supervisor skill and the handover into its context: an agent could act as supervisor,
+and each time cost it the size of both files.
+
+- **`.claude/hooks/reload.py` prints nothing** when the hook input has `agent_id`, when the session was started
+  inside an agent's worktree, or when the input's `cwd` is inside an agent's worktree while the main
+  conversation's latest transcript entry is somewhere else. A worktree is a folder under
+  `.claude/worktrees/<name>` (git) or under `<checkout>.worktrees/<name>` next to a checkout that has a
+  `.claude` folder (Subversion).
+- **The supervisor keeps its role when the hook cannot tell**: a main session that has `cd`'d into a worktree
+  itself, and a transcript that is missing, empty or without a `cwd`. Its output in the main checkout is
+  unchanged for startup, resume, compaction and clear.
+- **Not covered:** an agent that works in the main checkout (reviewer, analyst) is recognised by `agent_id`
+  only. Claude Code documents the field for hooks that fire inside a subagent, but not for `SessionStart` by
+  name; where the field is missing, such an agent still gets the role after a compaction.
+
+**For the agents**
+
+- Executors, reviewers and other agents: nothing to do. Text that starts with `[reload hook: ...]` and `Role:
+  supervisor` in an agent's context was this fault; an agent never acts on it.
+- Supervisor: nothing changes in the main checkout. A session started inside an agent's worktree gets no role
+  from the hook, also with `CLAUDE_ROLE=supervisor`; the supervisor runs in the main checkout.
+
+**Upgrade steps**
+
+- None for a project that never edited the hook. The hook is read at every session start, so the change is
+  active for the next compaction, also of agents that are already running.
+- A project that fixed this itself in `.claude/hooks/reload.py`: the upgrade reports the hook and
+  `.claude/board/tests/test_reload_hook.py` as edited. Take the new files; the rules are the same and the
+  Subversion layout is added.
+
+**Settings**
+
+- None.
+
 ## 1.14.0 - 2026-12-23
 
 Heavy commands queue for their slot, and the projects of one machine take turns. Before, `tb run` never waited:

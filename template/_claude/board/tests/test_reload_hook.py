@@ -254,3 +254,119 @@ def test_the_summary_total_is_the_total_the_budget_counts(project):
     blocks = out[out.index("\n=====") : out.rindex("\n[reload hook: printed")]
     total = int(tail.split(" = ", 1)[1].split(" B of", 1)[0])
     assert total == len(blocks.encode("utf-8"))
+
+
+# --- agent and worktree sessions get nothing -------------------------------------------------------------------
+
+SOURCES = ("startup", "resume", "compact", "clear")
+ROLE_SOURCES = ("env", "local.json", "transcript")
+
+
+def session(project, source, role_from, cwd=None, extra=None, main_cwds=(), project_dir=None):
+    """Run the hook with the role coming from `role_from`; `main_cwds` are the transcript's (cwd, sidechain)."""
+    (project / ".claude" / "board" / "local.json").write_text(
+        '{"role": "supervisor"}' if role_from == "local.json" else "{}", encoding="utf-8")
+    entries = [tool_call("supervisor")] if role_from == "transcript" else []
+    entries += [{"cwd": str(path), "isSidechain": side} for path, side in main_cwds]
+    payload = {"source": source, "cwd": str(cwd or project),
+               "transcript_path": str(write_transcript(project, *entries)), **(extra or {})}
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project_dir or project)}
+    env.pop("CLAUDE_ROLE", None)
+    if role_from == "env":
+        env["CLAUDE_ROLE"] = "supervisor"
+    done = subprocess.run([sys.executable, HOOK], input=json.dumps(payload), env=env,
+                          capture_output=True, text=True, encoding="utf-8")
+    assert done.returncode == 0
+    return done.stdout
+
+
+def worktree(project, *below):
+    return project.joinpath(".claude", "worktrees", "agent-1", *below)
+
+
+@pytest.mark.parametrize("role_from", ROLE_SOURCES)
+@pytest.mark.parametrize("source", SOURCES)
+def test_an_agent_in_a_worktree_gets_nothing(project, source, role_from):
+    main = [(project, False), (worktree(project), True)]  # a sidechain entry is the agent's, not the main one
+    for cwd in (worktree(project), worktree(project, "source", "python")):
+        assert session(project, source, role_from, cwd=cwd, main_cwds=main) == ""
+
+
+@pytest.mark.parametrize("role_from", ROLE_SOURCES)
+@pytest.mark.parametrize("source", SOURCES)
+def test_without_a_main_entry_to_compare_with_the_role_is_kept(project, source, role_from):
+    plain = session(project, source, role_from, main_cwds=[(project, False)])
+    assert "HANDOVER TEXT" in plain
+    cwd = worktree(project)
+    assert session(project, source, role_from, cwd=cwd) == plain  # no entry with a cwd (empty for env, local.json)
+    assert session(project, source, role_from, cwd=cwd, main_cwds=[(cwd, True)]) == plain  # sidechain ones only
+    if role_from != "transcript":  # the transcript role needs a transcript
+        for path in (str(project / "missing.jsonl"), None):
+            assert session(project, source, role_from, cwd=cwd, extra={"transcript_path": path}) == plain
+
+
+@pytest.mark.parametrize("role_from", ROLE_SOURCES)
+@pytest.mark.parametrize("source", SOURCES)
+def test_a_subagent_in_the_main_checkout_gets_nothing(project, source, role_from):
+    assert session(project, source, role_from, extra={"agent_id": "a1", "agent_type": "reviewer"},
+                   main_cwds=[(project, False)]) == ""
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_a_session_started_in_a_worktree_gets_nothing(project, source):
+    root = worktree(project)
+    assert session(project, source, "env", cwd=root, main_cwds=[(root, False)], project_dir=root) == ""
+
+
+@pytest.mark.parametrize("role_from", ROLE_SOURCES)
+@pytest.mark.parametrize("source", SOURCES)
+def test_the_main_session_keeps_the_role(project, source, role_from):
+    plain = session(project, source, role_from, main_cwds=[(project, False)])
+    assert "HANDOVER TEXT" in plain
+    # `claude --agent <name>` sets agent_type alone; a main session may have cd'd into a worktree itself.
+    assert session(project, source, role_from, extra={"agent_type": "x"}, main_cwds=[(project, False)]) == plain
+    drifted = [(project, False), (worktree(project), False)]
+    assert session(project, source, role_from, cwd=worktree(project), main_cwds=drifted) == plain
+    folder = project / ".claude" / "worktrees"  # the folder of the worktrees is none itself
+    assert session(project, source, role_from, cwd=folder, main_cwds=[(project, False)]) == plain
+
+
+# --- the same for Subversion's working copies: <main>.worktrees/<name> next to the main checkout ----------------
+
+def working_copy(project, *below, main=None):
+    return project.parent.joinpath((main or project.name) + ".worktrees", "agent-1", *below)
+
+
+@pytest.mark.parametrize("role_from", ROLE_SOURCES)
+@pytest.mark.parametrize("source", SOURCES)
+def test_an_agent_in_a_subversion_working_copy_gets_nothing(project, source, role_from):
+    main = [(project, False), (working_copy(project), True)]
+    backslashes = str(working_copy(project, "source")).replace("/", "\\")
+    for cwd in (working_copy(project), working_copy(project, "source", "python"), backslashes):
+        assert session(project, source, role_from, cwd=cwd, main_cwds=main) == ""
+
+
+@pytest.mark.parametrize("source", SOURCES)
+def test_a_session_started_in_a_subversion_working_copy_gets_nothing(project, source):
+    root = working_copy(project)
+    assert session(project, source, "env", cwd=root, main_cwds=[(root, False)], project_dir=root) == ""
+
+
+@pytest.mark.parametrize("role_from", ROLE_SOURCES)
+def test_a_main_session_in_a_subversion_working_copy_keeps_the_role(project, role_from):
+    plain = session(project, "compact", role_from, main_cwds=[(project, False)])
+    assert "HANDOVER TEXT" in plain
+    cwd = working_copy(project)
+    assert session(project, "compact", role_from, cwd=cwd, main_cwds=[(project, False), (cwd, False)]) == plain
+    assert session(project, "compact", role_from, cwd=cwd, main_cwds=[(cwd, True)]) == plain  # nothing to compare
+
+
+def test_only_a_folder_beside_a_checkout_holds_working_copies(project):
+    main = [(project, False)]
+    plain = session(project, "compact", "local.json", main_cwds=main)
+    assert "HANDOVER TEXT" in plain
+    for cwd in (working_copy(project).parent,              # the folder itself: no working copy named
+                working_copy(project, main="other"),       # no checkout `other` beside it
+                project / "docs.worktrees" / "agent-1",    # `docs` has no .claude folder
+                project / ".worktrees" / "agent-1"):       # no name before the suffix
+        assert session(project, "compact", "local.json", cwd=cwd, main_cwds=main) == plain

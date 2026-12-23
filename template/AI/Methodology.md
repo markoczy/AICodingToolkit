@@ -252,7 +252,10 @@ session is the supervisor. It knows that from `"role": "supervisor"` in the {{un
 (`tb me <name> --role supervisor`, the supervisor's checkout only), from the environment variable
 `CLAUDE_ROLE=supervisor` for sessions launched with it, or from the session's own transcript (the `supervisor`
 skill was invoked in it, via the Skill tool or `/supervisor`). A new session or a `/clear` starts with a new
-transcript, so there the role comes from `local.json` or `CLAUDE_ROLE`, else from `/supervisor`. After a
+transcript, so there the role comes from `local.json` or `CLAUDE_ROLE`, else from `/supervisor`. It prints
+nothing for a subagent or for a session in an agent's {{worktree}} (hook input with `agent_id`, a project
+directory under {{#if git}}`.claude/worktrees/`{{else}}`<checkout>.worktrees/`{{/if}}, or a `cwd` under it while the main conversation is elsewhere;
+an unknown case keeps the role). After a
 compaction it does not print a skill body the transcript shows invoked (the harness re-lists it; a one-line note stands in),
 and it keeps its output within `reload.budget_bytes` of `board.json` (default 20000, handover files never
 dropped, a one-line pointer for any other file that does not fit), so Claude Code keeps it inline.

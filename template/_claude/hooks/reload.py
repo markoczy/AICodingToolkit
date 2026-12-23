@@ -10,6 +10,18 @@ transcript shows that the `supervisor` skill was invoked (Skill tool call or /su
 makes it work after a compaction without any setup; a /clear or a new session has a new transcript, so there the
 role comes from local.json, from CLAUDE_ROLE or from invoking /supervisor again.
 
+Never active for an agent session, whatever says "supervisor" (a subagent gets its parent's project directory,
+transcript path and environment, so none of the three tells them apart). A worktree is a directory under
+`.claude/worktrees/<name>` (git) or under `<main>.worktrees/<name>` next to a checkout `<main>` that has a
+`.claude` folder (Subversion). The hook prints nothing when:
+
+- the hook input has `agent_id` (documented as set for hooks that fire inside a subagent);
+- the project directory is inside a worktree (a session started there);
+- the input's `cwd` is inside a worktree and the main conversation's latest transcript entry is not in that same
+  directory. The exception keeps the role for a main session that has `cd`'d into a worktree itself. With no
+  such entry to compare with (transcript missing, empty or without a `cwd`) the role is kept: losing the
+  supervisor's role is the costlier error.
+
 Two rules keep the injection small enough for Claude Code to hold it inline (a larger hook output is persisted to a
 file with a short preview, so the files would not be in context):
 
@@ -44,6 +56,7 @@ LOCAL_CONFIG = Path(".claude/board/local.json")
 BOARD_CONFIG = Path(".claude/board/board.json")
 DEFAULT_BUDGET = 20000
 HANDOVER_SUFFIX = "Handover.md"
+SVN_WORKTREES = ".worktrees"  # the Subversion tool's folder of working copies: <main>.worktrees next to <main>
 COMMAND_MARK = re.compile(r"<command-name>/([^<>\s]+)</command-name>")
 
 
@@ -91,6 +104,52 @@ def invoked_skills(transcript_path) -> set:
     except OSError:
         pass
     return names
+
+
+def in_worktree(path) -> bool:
+    """Whether `path` is a worktree or a directory in one (see the module docstring for the two layouts)."""
+    if not path or not isinstance(path, str):
+        return False
+    parts = path.replace("\\", "/").rstrip("/").split("/")
+    for i in range(len(parts) - 1):
+        if parts[i:i + 2] == [".claude", "worktrees"] and i + 2 < len(parts):
+            return True
+        main = parts[i][:-len(SVN_WORKTREES)]
+        if main and parts[i].endswith(SVN_WORKTREES) and os.path.isdir("/".join(parts[:i] + [main, ".claude"])):
+            return True
+    return False
+
+
+def main_session_cwd(transcript_path):
+    """The cwd of the main conversation's latest transcript entry (sidechain entries are agents'), or None."""
+    last = None
+    if not transcript_path:
+        return last
+    try:
+        with open(transcript_path, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if '"cwd"' not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(entry, dict) and not entry.get("isSidechain") and isinstance(entry.get("cwd"), str):
+                    last = entry["cwd"]
+    except OSError:
+        pass
+    return last
+
+
+def is_agent_session(payload: dict, root: Path) -> bool:
+    """Whether the hook fired for a subagent or a worktree session (see the module docstring)."""
+    if payload.get("agent_id") or in_worktree(str(root)):
+        return True
+    cwd = payload.get("cwd")
+    if not in_worktree(cwd):
+        return False
+    last = main_session_cwd(payload.get("transcript_path"))
+    return last is not None and os.path.normcase(os.path.normpath(last)) != os.path.normcase(os.path.normpath(cwd))
 
 
 def local_role(root: Path):
@@ -233,6 +292,8 @@ def main() -> int:
     source = payload.get("source", "unknown")
 
     root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or payload.get("cwd") or Path.cwd())
+    if is_agent_session(payload, root):
+        return 0
     invoked = invoked_skills(payload.get("transcript_path"))
     if os.environ.get("CLAUDE_ROLE") == ROLE:
         why = "CLAUDE_ROLE"

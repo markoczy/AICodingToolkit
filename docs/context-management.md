@@ -51,6 +51,11 @@ How the hook knows that a session is the supervisor: the checkout's `local.json`
 supervisor skill was invoked in this session. After a `/clear` or in a new session only the first two apply;
 without them you run `/supervisor` again.
 
+An agent never gets the role. A subagent inherits the supervisor's project directory, transcript and
+environment, so after a compaction of its own all three signs would name it supervisor. The hook therefore
+prints nothing for a subagent and for a session in an agent's worktree; when it cannot tell, it keeps the role,
+because a supervisor without its handover is the costlier error.
+
 ## When the context is given up on purpose
 
 - **Automatically, when the window is full.** `.claude/settings.json` caps the automatic compaction window for
