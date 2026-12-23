@@ -101,7 +101,8 @@ How we know it is done, including what must be checked and what result is expect
 Rules (checked by `tb check`):
 
 - `updated` and a `Log` line change with every state move or material edit. The log is append-only.
-- Questions get a number and stay in the file once answered, so they are never asked twice. Each question is
+- Questions get a number and are never asked twice: an answered question stays in the file until `tb fold`
+  moves it, word for word, to the task's history file ("History" below). Each question is
   asked for a role: `(open, for user)`, `(open, for supervisor)` (or another role).{{#if multiuser}} A question for one dev is
   asked for the user and starts with `@<dev>:` (`tb ask --to <dev>`).{{/if}}
 - Anyone may answer any open question. Once answered the line names who answered and the role it was for:
@@ -140,6 +141,32 @@ Rules (checked by `tb check`):
   {{#if git}}`git pull --ff-only`{{else}}`svn update` of `AI/`{{/if}} brings (new tasks, open questions for
   the supervisor, tasks now waiting on it); the CLI refuses a `--by` containing `(board)`.
 
+## History
+
+A task that runs for weeks collects answered questions and Log lines that nobody needs in order to work on it,
+and every agent that picks the task up would read them all. `tb fold <id>` moves that closed part, word for
+word, to `AI/Tasks/History/<id>.md`: the answered questions and all but the last 20 Log lines. The task file
+keeps its header, Problem, Approach, Acceptance, the open questions, **every decision** and the recent Log. One
+line at the top of each folded section says what the history holds:
+
+```markdown
+## Questions
+Folded: 63 answered questions (Q1 to Q63) in AI/Tasks/History/T012.md
+- **Q64** (open, for user): ...
+```
+
+- The task file stays the memory of the task: what binds is in its Decisions, which never move. Don't read the
+  history to work on a task; read it when you need one question in full. `tb show T012 Q28` prints a question
+  from the file or the history, `tb find` and the web board's search cover the history, and the task's page
+  links it.
+- Question numbers go on after a fold: `Q64` follows `Q63`.
+- The history file stays in `History/` when the task moves between states; a later fold adds to it. It is
+  written by `tb fold` only: never edit it, and never move lines by hand.
+- `tb check` names the tasks that carry more than 10,000 characters of closed history (`fold.warn_chars` in
+  `.claude/board/board.json`). Fold them in the step that shows the warning: `tb fold <id>`, or `tb fold --all`
+  for all of them. Finished tasks are not named.
+- A task in `03-Implementation` or `04-CodeReview` is not folded: an agent works with the file.
+
 ## Commands
 
 From anywhere in the repo (`tb` = `{{python}} .claude/board/tb.py`):
@@ -151,6 +178,8 @@ tb board --mine                            # only the tasks `tb me` owns (--owne
 tb find export csv                         # the tasks whose id, title or text holds every word, in every state
 tb check                                   # check only (exit 1 on problems)
 tb show T012                               # one task: header, owner, open questions, last log lines, allowed moves
+tb show T012 Q28                           # one question in full, from the file or its folded history
+tb fold T012                               # answered questions and older Log lines move to History/T012.md
 tb new --title "..." --type bug --priority high --problem "..."
 tb set T012 external_ticket=PROJ-123       # optional: the ticket of another system this task belongs to
 {{#if multiuser}}

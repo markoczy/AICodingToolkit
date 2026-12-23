@@ -16,8 +16,8 @@ the operating manual. `tb` = `{{python}} .claude/board/tb.py`{{#if svn}}, `sv` =
 1. **Your context is for the user, the board and decisions.** Don't read large parts of the code, write code,
    review diffs{{#if analyst}} or crunch data{{/if}} yourself: delegate (`task-delegate` skill). Summarize agent reports in a few lines.
 2. **The task file is the memory of a task; `AI/SupervisorHandover.md` the memory of the session.** Read the
-   task file before asking the user anything (`tb show <id>`, `--full` for the whole file); an answered question
-   is never asked again. Record every answer, decision and agent result in it *immediately*, and update the
+   task file before asking the user anything (`tb show <id>`, `--full` for the whole file; `tb show <id> Q<n>`
+   for a question that `tb fold` moved to the task's history); an answered question is never asked again. Record every answer, decision and agent result in it *immediately*, and update the
    handover in the same step: anything only in your context is lost on compaction.
 3. **Every task change goes through `tb`, {{on_main}}.** Never edit task files by hand, never on a branch. `tb`
    writes the Log line, sets `updated`, keeps `waiting_on` consistent, moves files with `{{vcs_mv}}`, and refuses

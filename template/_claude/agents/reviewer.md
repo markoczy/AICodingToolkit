@@ -21,7 +21,8 @@ comments{{else}}land, don't create or delete branches{{/if}}. `Write` is only fo
 
 ## Steps
 
-1. Read `AI/Context.md`, `AI/Testing.md` (how much this project tests), the task file and the plan.
+1. Read `AI/Context.md`, `AI/Testing.md` (how much this project tests), the task file and the plan. A line
+   `Folded: ...` in the task file names its history: open that only for a question you need in full.
 {{#if git}}
 2. Get the PR: `gh pr view <n>` and `gh pr diff <n>`. To run it, check out the PR branch into a separate
    worktree in a temp directory (`git worktree add <tmp> <branch>`, after `git fetch`); remove the worktree when

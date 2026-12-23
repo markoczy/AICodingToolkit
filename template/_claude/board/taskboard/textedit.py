@@ -208,11 +208,13 @@ def addressed(name: str, question: str) -> str:
     return question if question.startswith(prefix) else f"{prefix} {question}"
 
 
-def ask_question(text: str, for_role: str, question: str, today: str, actor: str) -> tuple[str, str]:
-    """Add `- **Q<n>** (open, for <role>): <question>` with the next number; returns (text, question id)."""
+def ask_question(text: str, for_role: str, question: str, today: str, actor: str,
+                 after: int = 0) -> tuple[str, str]:
+    """Add `- **Q<n>** (open, for <role>): <question>` with the next number; returns (text, question id).
+    after: the highest question number of the task's folded history (history_top), so a number is never reused."""
     question = clean_input(question, "question")
     task = parse_task(text, "", "", "")
-    numbers = [int(q["id"][1:]) for q in task["questions"]]
+    numbers = [after] + [int(q["id"][1:]) for q in task["questions"]]
     for line in task["sections"].get("Questions", "").split("\n"):
         m = re.match(r"^- \*\*Q(\d+)\*\*", line)
         if m:
@@ -264,6 +266,165 @@ def answer_question(text: str, question_id: str, answer: str, today: str, by: st
     _touch(doc, today)
     _sync_waiting_on(doc, waiting_after, waiting_always)
     return doc.text()
+
+
+# The line `tb fold` leaves at the top of a folded section. It is written anew at every fold and never read back:
+# what the history holds is counted in the history file.
+FOLD_MARK = re.compile(r"^Folded: .* in \S+\.md$")
+_QUESTION_ID = re.compile(r"^- \*\*Q(\d+)\*\*")
+
+
+def _plain_section(lines: list[str], name: str) -> tuple[int, int] | None:
+    """(heading index, index after the last line) of `## name` in a file without a header (a history file)."""
+    heading = next((i for i, line in enumerate(lines) if line.rstrip() == f"## {name}"), None)
+    if heading is None:
+        return None
+    return heading, next((i for i in range(heading + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+
+
+def history_lines(history: str | None, name: str) -> list[str]:
+    """The lines of one section of a history file (`Questions` or `Log`), blank lines left out."""
+    if not history:
+        return []
+    lines = Lines(history).lines
+    found = _plain_section(lines, name)
+    return [line for line in lines[found[0] + 1:found[1]] if line.strip()] if found else []
+
+
+def history_questions(history: str | None) -> dict[str, str]:
+    """{question id: its line} of the questions a history file holds."""
+    out = {}
+    for line in history_lines(history, "Questions"):
+        m = _QUESTION_ID.match(line)
+        if m:
+            out[f"Q{m.group(1)}"] = line
+    return out
+
+
+def history_top(history: str | None) -> int:
+    """The highest question number in a history file; 0 without one."""
+    return max((int(qid[1:]) for qid in history_questions(history)), default=0)
+
+
+def foldable(text: str, keep_log: int) -> dict:
+    """
+    What `fold` would move out of a task file: {"questions": lines of the answered questions (each with its
+    indented continuation lines), "log": the Log lines before the last keep_log, "chars": their length,
+    "question_count", "log_count"}. Lines a former fold left (FOLD_MARK) and blank lines are never part of it.
+    """
+    lines = Lines(text).lines
+    q_head, q_end = _section(lines, "Questions")
+    l_head, l_end = _section(lines, "Log")
+    questions: list[str] = []
+    count = 0
+    i = q_head + 1
+    while i < q_end:
+        m = QUESTION.match(lines[i])
+        if m and m.group(3):
+            count += 1
+            questions.append(lines[i])
+            i += 1
+            while i < q_end and lines[i][:1] in (" ", "\t") and lines[i].strip():
+                questions.append(lines[i])
+                i += 1
+        else:
+            i += 1
+    entries = [i for i in range(l_head + 1, l_end) if lines[i].startswith("- ")]
+    if len(entries) <= keep_log:
+        cut = l_head + 1
+    else:
+        cut = entries[len(entries) - keep_log] if keep_log > 0 else l_end
+    log = [lines[i] for i in range(l_head + 1, cut) if lines[i].strip() and not FOLD_MARK.match(lines[i])]
+    return {"questions": questions, "log": log, "question_count": count,
+            "log_count": sum(1 for line in log if line.startswith("- ")),
+            "chars": sum(len(line) + 1 for line in questions + log)}
+
+
+def _counted(count: int, one: str, many: str) -> str:
+    return f"{count} {one if count == 1 else many}"
+
+
+def fold(text: str, history: str | None, task_id: str, history_ref: str, today: str, actor: str,
+         keep_log: int = 20) -> tuple[str, str, dict]:
+    """
+    Move the closed part of a task file into its history file, word for word: the answered questions and the Log
+    lines before the last keep_log. The open questions, every decision and everything else stay. Returns (the
+    task text, the history text, the foldable() counts); EditError when there is nothing to move.
+
+    The task file gets one line at the top of each folded section that says what the history (history_ref, its
+    path as people read it) holds, and a Log line. `updated` is not touched: nothing about the task changed.
+    A question the history already holds with the same text (an interrupted fold) is only removed from the task
+    file; with another text the fold is refused.
+    """
+    moving = foldable(text, keep_log)
+    if not moving["questions"] and not moving["log"]:
+        raise EditError("Nothing to fold: no answered question, and no Log line before the last "
+                        f"{keep_log}.")
+    # One line less than keep_log stays, because the fold adds its own: a second fold then finds nothing to move.
+    moving = foldable(text, max(keep_log - 1, 0))
+    doc = Lines(text)
+    head = Lines(history) if history else Lines(
+        f"# {task_id} history\n\nThe closed part of {task_id}, moved here word for word by `tb fold`. The task "
+        f"file holds what is live.\n\n## Questions\n\n## Log\n".replace("\n", doc.newline))
+    held = history_questions(history)
+    new_questions: list[str] = []
+    keep = False
+    for line in moving["questions"]:
+        m = _QUESTION_ID.match(line)
+        if m:
+            qid = f"Q{m.group(1)}"
+            if qid in held and held[qid] != line:
+                raise EditError(f"{qid} is in the history with another text than in the task file. Compare the "
+                                f"two lines and remove one by hand ({history_ref}).")
+            keep = qid not in held
+        if keep:
+            new_questions.append(line)
+    for name, new_lines in (("Questions", new_questions), ("Log", moving["log"])):
+        found = _plain_section(head.lines, name)
+        if found is None:
+            raise EditError(f"The history file has no '## {name}' section ({history_ref}).")
+        heading, end = found
+        last = max((i for i in range(heading + 1, end) if head.lines[i].strip()), default=heading)
+        for offset, line in enumerate(new_lines):
+            head.insert(last + 1 + offset, line)
+        if new_lines and last + 1 + len(new_lines) < len(head.lines) and head.lines[last + 1 + len(new_lines)].strip():
+            head.insert(last + 1 + len(new_lines), "")
+    new_history = head.text()
+
+    for name, gone in (("Questions", moving["questions"]), ("Log", moving["log"])):
+        heading, end = _section(doc.lines, name)
+        pending = list(gone)
+        i = heading + 1
+        while i < end:
+            line = doc.lines[i]
+            # A blank line between two moved lines goes with them; the one before the next section stays.
+            if FOLD_MARK.match(line) or (pending and (line == pending[0] or not line.strip())):
+                if pending and line == pending[0]:
+                    pending.pop(0)
+                del doc.lines[i]
+                del doc.endings[i]
+                end -= 1
+            else:
+                i += 1
+    held = history_questions(new_history)
+    if held:
+        numbers = sorted(int(qid[1:]) for qid in held)
+        span = f"Q{numbers[0]}" if len(numbers) == 1 else f"Q{numbers[0]} to Q{numbers[-1]}"
+        heading, _ = _section(doc.lines, "Questions")
+        doc.insert(heading + 1, f"Folded: {_counted(len(numbers), 'answered question', 'answered questions')} "
+                                f"({span}) in {history_ref}")
+    old_log = sum(1 for line in history_lines(new_history, "Log") if line.startswith("- "))
+    if old_log:
+        heading, _ = _section(doc.lines, "Log")
+        doc.insert(heading + 1, f"Folded: {_counted(old_log, 'earlier log line', 'earlier log lines')} in "
+                                f"{history_ref}")
+    parts = []
+    if moving["question_count"]:
+        parts.append(_counted(moving["question_count"], "answered question", "answered questions"))
+    if moving["log_count"]:
+        parts.append(_counted(moving["log_count"], "log line", "log lines"))
+    append_to_section(doc, "Log", log_line(today, actor, f"folded {' and '.join(parts)} into the history."))
+    return doc.text(), new_history, moving
 
 
 def add_decision(text: str, by: str, decision: str, today: str, actor: str) -> str:

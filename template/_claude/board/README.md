@@ -30,7 +30,8 @@ the watcher use only the standard library; the web board needs Flask and markdow
 | `board [--source S] [--owner P \| --mine] [--all \| --state S ...] [--limit N]` | tasks per state by task number (id, priority, title, owner when set, waiting on, blocked by, `PR #n` or `r<n>`) + the check. So that a long board stays readable, a state lists at most 30 tasks (`--limit N`; `0`: no limit) plus every task that waits on someone, then `... 520 more: tb board --state 00-Conception`; the two final states print their count only (`07-Done (385)  not listed: tb board --state 07-Done`). `--state S` (name or number, may be repeated) lists only those states, in full; `--all` lists every task of every state. `--owner Alex` lists only his tasks (the `default_owner` includes the `null` ones), `--mine` = `--owner` of `tb me`. The check and the total always cover every task |
 | `find WORD ... [--state S ...] [--source S] [--limit N]` | the tasks whose id, file name, title, owner, external ticket or text holds every word (as part of a word, in any case: the web board's search), in every state, one line each with its state; at most 30 lines (`--limit N`; `0`: all). Reads only: no check, usable in any checkout |
 | `check` | consistency check only; exit 1 on problems |
-| `show ID [--full]` | state, header, owner (`- (Alex)` for `null`), the review field (`pr: PR #77` / `rev: r12`), open questions, last log lines, allowed next states |
+| `show ID [Q<n> ...] [--full]` | state, header, owner (`- (Alex)` for `null`), the review field (`pr: PR #77` / `rev: r12`), open questions, last log lines, allowed next states; for a folded task also its history file and what it holds. With question ids: those questions in full instead, from the task file or its history |
+| `fold ID [--keep-log N]` / `fold --all` | move the closed part of a task file to `<task folder>/History/<id>.md`, word for word: the answered questions and all but the last `fold.keep_log` Log lines. `--all`: every task the check names. Refused in `03-Implementation` and `04-CodeReview`. See "Folding a task's history" |
 | `next-id [--source S]` | the id the next new task gets |
 | `next-plan "TITLE"` | the path for a new plan (`<plans_dir>/<YYMM>-<NN>-<Title>.md`) |
 | `new --title --type --priority [--problem/--problem-file] [--state 00/01] [--source] [--owner P] [--external-ticket K]` | create a task; `--external-ticket` the ticket of another system the task belongs to (its key or its web address; the header gets the line only then); `--owner` a person from `people` (default `null`; the `default_owner` is stored as `null`); the header gets `pr: null` on a git board, `rev: null` on an svn board |
@@ -103,6 +104,7 @@ Plain JSON; keys starting with `_` are ignored (use them for comments). Paths ar
 | `host`, `port` | `127.0.0.1`, `5070` | web board address; `host` is loopback only (no authentication; `allowed_hosts` in `local.json` opens the board to the network, see there); `tb serve --port N` / `tb watch --port N` override the port |
 | `refresh_seconds` | `5` | how often the web board checks for file changes |
 | `column_limit` | `50` | how many cards a column of the web board shows before its "Show all" link; `0` shows every card. The search and `tb` always cover every task |
+| `fold` | `{"warn_chars": 10000, "keep_log": 20}` | `warn_chars`: `tb check`, `tb board` and `tb done` print one `warning:` line naming the tasks that carry more closed history than this (answered questions and Log lines before the last `keep_log`, in characters; tasks in 03, 04, 07 and 08 are left out); `0` = no warning. `keep_log`: the Log lines `tb fold` leaves in the task file (at least 1) |
 | `ticket_url` | - | where a task's `external_ticket` key is found on the web, with `{ticket}` in place of the key: `"https://tracker.example/browse/{ticket}"` (http or https, the placeholder once). The task page then links the key, and `tb show` prints the address; without it a key is shown as text. A ticket that is itself a web address is linked as it is |
 | `resources` | `{}` | the commands that are heavy on the machine, run through `tb run <name>` (see Slots for heavy commands): `{"suite": {"slots": 1, "command": "python -m pytest -q", "min_free_mb": 3000}}`. `slots` (default `1`, 1 to 64): how many of its commands run at once on a machine; `command` (optional): what `tb run <name>` runs without a command of its own, through the shell; `min_free_mb` (default `0` = no floor): the free memory a run needs to start. Names are lowercase words |
 | `watch.quiet_seconds` | `120` | the watcher reports after this long without further input |
@@ -229,7 +231,8 @@ the cards opens the column in full (`?all=<state>` in the address, once per colu
 task that waits on you and a file the board can't read are never left out. The search runs on the server over
 every task of every state, whatever the columns show: the page fetches the board with the search text a moment
 after the last keystroke, every word must occur (as part of a word, in any case), and the count reads `2 of 550`.
-The search text is kept for the browser tab, not in the address; `/?q=<words>` works as a link. The board reads
+The search matches a task's folded history too (`tb fold`), and the task's page links that history, which opens
+as a read-only page. The search text is kept for the browser tab, not in the address; `/?q=<words>` works as a link. The board reads
 the task files through a cache (`cache.py`): a file is parsed again only when its size, modification time or file
 number changed, and a file written in the last seconds is always read again. Writes never use the cache.
 
@@ -294,6 +297,28 @@ the board then only writes). `GET /api/update` returns the update state as JSON 
 `GET /api/fingerprint` returns the file fingerprint the pages poll and `board`, this checkout's board identity
 (Lifecycle). Open pages refresh through the file fingerprint; a form opened before an update that changed its
 task is refused with "The file changed since you opened it" and keeps the typed text.
+
+## Folding a task's history
+
+`tb fold <id>` keeps a long-running task file short without losing a word. It moves the answered questions
+(each with its indented continuation lines) and the Log lines before the last `fold.keep_log` (20) to
+`<task folder>/History/<id>.md`, and leaves in the task file the header, Problem, Approach, Acceptance, the open
+questions, every decision and the recent Log. At the top of a folded section stands one line that is written
+anew at every fold, for example `Folded: 63 answered questions (Q1 to Q63) in AI/Tasks/History/T012.md`. The
+fold adds a Log line and does not touch `updated`.
+
+- The history file has the sections `## Questions` and `## Log`; a later fold adds to them. Its name has no
+  slug, so nothing that looks for task files finds it, and it stays in place when the task changes its state.
+  `tb done` commits it with the task files.
+- `tb ask` numbers the next question after the highest number in the file and the history. `tb show ID Q<n>`
+  prints a question from either; `tb find` and the web board's search match the history too; the task's page
+  links the history, which opens as a read-only page.
+- The history file is written first, then the task file, both under the write lock; when the task file cannot be
+  written, the history is put back as it was. Should a fold be cut off between the two writes, `tb check`
+  reports the questions that are now in both files, and `tb fold <id>` again removes them from the task file
+  without writing them twice. A question that is in the history with another text stops the fold.
+- `tb check` also reports a task file whose `Folded:` line names a history that is not there.
+- Nothing folds by itself. The check names the tasks to fold (`fold.warn_chars`); `tb fold --all` takes them.
 
 ## Periodic update
 
@@ -592,7 +617,7 @@ Who ends when (no process outlives its session for long, and the port is free ag
   taskboard/
     model.py          parsing and the consistency check (plain data, reusable by any front end)
     cache.py          parsed task files kept between loads (web board and watcher): only changed files are parsed
-    textedit.py       pure text edits (answer, ask, log, set, owner transfer and migration, sections, new file)
+    textedit.py       pure text edits (answer, ask, log, set, owner transfer and migration, sections, new file, fold)
     store.py          guarded atomic writes, the main-line guard and the versioned move (through the backend)
     workflow.py       allowed moves, preconditions, waiting_on per state
     cli.py            the commands

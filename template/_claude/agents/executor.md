@@ -26,13 +26,15 @@ Correctness matters more than speed.
 2. Read `AI/Context.md` completely. Its conventions, coding guidelines, testing and documentation rules are
    binding. Read `AI/Testing.md` (how much to test) and `AI/Methodology.md` for how your work fits in.
 3. Read the task file (`{{python}} .claude/board/tb.py show <id>` prints its path; read-only) and, if given, the
-   plan. Read the related tasks it links to. `AI/Tasks/README.md` explains the file format and the states.
+   plan. Read the related tasks it links to. `AI/Tasks/README.md` explains the file format and the states. A
+   line `Folded: ...` in the task file names its history: open that only for a question you need in full.
 4. Read the code you are about to change and its tests before deciding anything.
 {{else}}
 1. Read `AI/Context.md` completely. Its conventions, coding guidelines, testing rules and documentation
    rules are binding. Read `AI/Testing.md` (how much to test) and `AI/Methodology.md` for how your work fits in.
 2. Read the task file in `AI/Tasks/` (find it by number, e.g. `AI/Tasks/*/T051-*.md`) and, if given, the plan.
-   Read the related tasks it links to. `AI/Tasks/README.md` explains the file format and the states.
+   Read the related tasks it links to. `AI/Tasks/README.md` explains the file format and the states. A
+   line `Folded: ...` in the task file names its history: open that only for a question you need in full.
 3. Read the code you are about to change and its tests before deciding anything.
 {{/if}}
 

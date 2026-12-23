@@ -1559,6 +1559,400 @@ class TestHandoverFinishedTasks(HandoverCheck):
         assert "names 2 finished task(s) outside its notes (P002, T002)" in warnings[1]
 
 
+LONG_TASKS: dict = {}
+
+
+def long_task(repo, capsys, answered=3, open_questions=1, logs=30) -> None:
+    """T001 with answered questions (each names a `zebra<n>` that only the question holds), open ones and Log
+    lines. Made with tb the first time; later calls of the same day write the same file."""
+    key = (answered, open_questions, logs, date.today().isoformat())
+    path = repo / "AI" / "Tasks" / "00-Conception" / "T001-long-runner.md"
+    if key in LONG_TASKS:
+        path.write_bytes(LONG_TASKS[key])
+        return
+    assert tb(repo, "new", "--title", "Long runner", "--type", "bug", "--priority", "high", "--problem", "P") == 0
+    for n in range(1, answered + 1):
+        assert tb(repo, "ask", "T001", "--for", "user", f"About zebra{n}? (a) yes (b) no") == 0
+        assert tb(repo, "answer", "T001", f"Q{n}", f"a: yes to number {n}", "--answered-by", "user") == 0
+    for n in range(open_questions):
+        assert tb(repo, "ask", "T001", "--for", "user", f"Still open {n}? (a) yes (b) no") == 0
+    for n in range(logs):
+        assert tb(repo, "log", "T001", f"step {n}") == 0
+    capsys.readouterr()
+    LONG_TASKS[key] = path.read_bytes()
+
+
+def section_lines(text: str, name: str) -> list[str]:
+    """The lines of `## name` in a task or history file, blank lines left out."""
+    body = re.search(rf"^## {name}\r?\n(.*?)(?=^## |\Z)", text, flags=re.MULTILINE | re.DOTALL).group(1)
+    return [line for line in body.splitlines() if line.strip()]
+
+
+class TestFold:
+    """tb fold moves the closed part of a task file into AI/Tasks/History/<id>.md, word for word."""
+
+    REF = "AI/Tasks/History/T001.md"
+
+    @pytest.fixture
+    def long(self, repo, capsys):
+        long_task(repo, capsys)
+        return repo
+
+    def history(self, repo, task_id="T001"):
+        return repo / "AI" / "Tasks" / "History" / f"{task_id}.md"
+
+    def text(self, repo, task_id="T001") -> str:
+        return task_file(repo, task_id).read_text(encoding="utf-8")
+
+    def test_moves_the_answered_questions_and_the_older_log_lines(self, long, capsys):
+        before = self.text(long)
+        log_before = section_lines(before, "Log")
+        moved = len(log_before) - 19
+        assert tb(long, "fold", "T001") == 0
+        out = capsys.readouterr().out
+        after, history = self.text(long), self.history(long).read_text(encoding="utf-8")
+        assert (f"T001: folded 3 answered question(s) and {moved} log line(s) into {self.REF} "
+                f"({len(before)} -> {len(after)} characters).") in out
+        assert "commit: tasks: T001 folded" in out
+        questions = section_lines(before, "Questions")
+        assert section_lines(after, "Questions") == [f"Folded: 3 answered questions (Q1 to Q3) in {self.REF}",
+                                                     questions[3]]
+        assert section_lines(history, "Questions") == questions[:3]
+        log_after = section_lines(after, "Log")
+        assert log_after[0] == f"Folded: {moved} earlier log lines in {self.REF}"
+        assert log_after[1:-1] == log_before[-19:]
+        assert log_after[-1].endswith(f" supervisor: folded 3 answered questions and {moved} log lines into the "
+                                      "history.")
+        assert section_lines(history, "Log") == log_before[:moved]
+        assert history.startswith("# T001 history\n")
+
+    def test_everything_else_stays_as_it_was(self, long):
+        before = self.text(long)
+        assert tb(long, "fold", "T001") == 0
+        after = self.text(long)
+        assert after.split("## Questions")[0] == before.split("## Questions")[0]  # header (updated too), spec
+        assert section_lines(after, "Decisions") == section_lines(before, "Decisions")
+        assert len(section_lines(after, "Decisions")) == 3
+
+    def test_no_line_is_lost_or_written_twice(self, long):
+        before = [line for line in self.text(long).splitlines() if line.startswith("- ")]
+        assert len(before) > 40
+        assert tb(long, "fold", "T001") == 0
+        both = self.text(long).splitlines() + self.history(long).read_text(encoding="utf-8").splitlines()
+        for line in before:
+            assert both.count(line) == before.count(line), line
+        assert len([line for line in both if line.startswith("- ")]) == len(before) + 1  # the fold's own Log line
+
+    def test_the_check_is_clean_afterwards_and_accepts_the_history_folder(self, long, capsys):
+        assert tb(long, "fold", "T001") == 0
+        (long / "AI" / "Tasks" / "Other").mkdir()
+        assert tb(long, "check") == 1
+        err = capsys.readouterr().err
+        assert "Other/: not a state folder" in err and "History" not in err
+
+    def test_a_second_fold_finds_nothing(self, long, capsys):
+        assert tb(long, "fold", "T001") == 0
+        after, history = self.text(long), self.history(long).read_bytes()
+        capsys.readouterr()
+        assert tb(long, "fold", "T001") == 1
+        assert "Nothing to fold: no answered question, and no Log line before the last 20." in capsys.readouterr().err
+        assert self.text(long) == after and self.history(long).read_bytes() == history
+
+    def test_a_task_without_closed_history_is_not_touched(self, repo, capsys):
+        assert tb(repo, "new", "--title", "Short", "--type", "bug", "--priority", "high", "--problem", "P") == 0
+        before = self.text(repo)
+        assert tb(repo, "fold", "T001") == 1
+        assert self.text(repo) == before and not self.history(repo).parent.exists()
+
+    def test_a_later_fold_adds_to_the_history(self, long, capsys):
+        assert tb(long, "fold", "T001") == 0
+        first = self.history(long).read_text(encoding="utf-8")
+        assert tb(long, "answer", "T001", "Q4", "b: no", "--answered-by", "user") == 0
+        for n in range(25):
+            assert tb(long, "log", "T001", f"later {n}") == 0
+        before = self.text(long)
+        assert tb(long, "fold", "T001") == 0
+        after, history = self.text(long), self.history(long).read_text(encoding="utf-8")
+        assert history.startswith(first.split("## Log")[0].rstrip("\n"))
+        assert [line[:8] for line in section_lines(history, "Questions")] == [f"- **Q{n}**" for n in (1, 2, 3, 4)]
+        old_log = section_lines(history, "Log")
+        assert old_log[:len(section_lines(first, "Log"))] == section_lines(first, "Log")
+        assert old_log == section_lines(first, "Log") + section_lines(before, "Log")[1:len(old_log) - len(
+            section_lines(first, "Log")) + 1]
+        assert section_lines(after, "Questions") == [f"Folded: 4 answered questions (Q1 to Q4) in {self.REF}"]
+        assert section_lines(after, "Log")[0] == f"Folded: {len(old_log)} earlier log lines in {self.REF}"
+        assert len(section_lines(after, "Log")) == 21 and after.count("Folded: ") == 2
+
+    def test_question_numbers_go_on_after_a_fold(self, long, capsys):
+        assert tb(long, "answer", "T001", "Q4", "b: no", "--answered-by", "user") == 0
+        assert tb(long, "fold", "T001") == 0
+        capsys.readouterr()
+        assert tb(long, "ask", "T001", "--for", "user", "One more? (a) yes (b) no") == 0
+        assert "T001: Q5 asked (for user)." in capsys.readouterr().out
+        assert "- **Q5** (open, for user): One more?" in self.text(long)
+
+    def test_ask_question_counts_from_the_history(self):
+        text = self_made_task()
+        assert textedit.ask_question(text, "user", "New?", "2026-10-07", "supervisor", after=41)[1] == "Q42"
+        assert textedit.ask_question(text, "user", "New?", "2026-10-07", "supervisor")[1] == "Q1"
+        assert textedit.history_top("# T001 history\n\n## Questions\n- **Q7** (answered 2026-10-01, a): x → y\n"
+                                    "- **Q12** (answered 2026-10-02, a, for user): x → y\n\n## Log\n") == 12
+        assert textedit.history_top(None) == 0
+
+    def test_refused_while_an_agent_works_with_the_file(self, long, capsys):
+        for state, number in (("03-Implementation", 3), ("04-CodeReview", 4)):
+            (long / "AI" / "Tasks" / state / f"T00{number}-x.md").write_text(
+                self.text(long).replace("id: T001", f"id: T00{number}"), encoding="utf-8")
+            before = self.text(long, f"T00{number}")
+            assert tb(long, "fold", f"T00{number}") == 1
+            assert (f"T00{number} is in {state}: an agent works with the file. Fold it when it has left "
+                    "03-Implementation and 04-CodeReview.") in capsys.readouterr().err
+            assert self.text(long, f"T00{number}") == before
+        assert not self.history(long).parent.exists()
+
+    def test_keep_log_by_option_and_by_setting(self, long, capsys):
+        assert tb(long, "fold", "T001", "--keep-log", "5") == 0
+        assert len(section_lines(self.text(long), "Log")) == 6  # the mark and 5 lines
+        assert tb(long, "fold", "T001", "--keep-log", "0") == 1
+        assert "--keep-log must be 1 or more" in capsys.readouterr().err
+
+    def test_keep_log_setting(self, long):
+        configure(long, fold={"keep_log": 8})
+        assert tb(long, "fold", "T001") == 0
+        assert len(section_lines(self.text(long), "Log")) == 9
+
+    def test_one_id_or_all(self, long, capsys):
+        assert tb(long, "fold") == 1 and tb(long, "fold", "T001", "--all") == 1
+        assert capsys.readouterr().err.count("give one task id, or --all") == 2
+
+    def test_by_is_logged(self, long):
+        assert tb(long, "fold", "T001", "--by", "Robin") == 0
+        assert " Robin: folded 3 answered questions and " in section_lines(self.text(long), "Log")[-1]
+
+    def test_show_names_the_history(self, long, capsys):
+        total = len(section_lines(self.text(long), "Log"))
+        assert tb(long, "show", "T001") == 0
+        assert f"last log lines ({total} total):" in capsys.readouterr().out
+        assert tb(long, "fold", "T001") == 0
+        capsys.readouterr()
+        assert tb(long, "show", "T001") == 0
+        out = capsys.readouterr().out
+        assert (f"history: {self.REF} (3 answered questions, {total - 19} log lines; tb show T001 Q<n> prints one "
+                "question)") in out
+        assert f"last log lines ({total + 1} total, {total - 19} of them in the history):" in out
+
+    def test_show_prints_a_question_from_the_file_or_the_history(self, long, capsys):
+        assert tb(long, "fold", "T001") == 0
+        capsys.readouterr()
+        assert tb(long, "show", "T001", "q2", "Q4") == 0
+        out = capsys.readouterr().out.splitlines()
+        assert out[0] == f"T001 Q2 (history, {self.REF}):" and out[1].startswith("- **Q2** (answered ")
+        assert "About zebra2?" in out[1] and out[2] == "T001 Q4:" and out[3].startswith("- **Q4** (open, for user)")
+        assert tb(long, "show", "T001", "Q9") == 1
+        assert "T001 has no Q9 (its questions go up to Q4)" in capsys.readouterr().err
+
+    def test_find_reads_the_history(self, long, capsys):
+        assert tb(long, "find", "zebra2") == 0
+        assert "1 of 1 tasks match." in capsys.readouterr().out
+        assert tb(long, "fold", "T001") == 0
+        assert "zebra2" not in self.text(long)
+        capsys.readouterr()
+        assert tb(long, "find", "zebra2", "runner") == 0
+        assert "1 of 1 tasks match." in capsys.readouterr().out
+        assert tb(long, "find", "zebra9") == 0
+        assert "No task matches" in capsys.readouterr().out
+
+    def test_an_interrupted_fold_is_reported_and_repaired_by_folding_again(self, long, capsys):
+        question = section_lines(self.text(long), "Questions")[0]
+        assert tb(long, "fold", "T001") == 0
+        mark = section_lines(self.text(long), "Questions")[0]
+        task_file(long).write_text(self.text(long).replace(mark, mark + "\n" + question), encoding="utf-8")
+        capsys.readouterr()
+        assert tb(long, "check") == 1
+        assert ("00-Conception/T001-long-runner.md: Q1 also in History/T001.md (a fold was interrupted): "
+                "tb fold T001") in capsys.readouterr().err
+        assert tb(long, "fold", "T001") == 0
+        history = self.history(long).read_text(encoding="utf-8")
+        assert history.count(question) == 1 and question not in self.text(long)
+        assert tb(long, "check") == 0
+
+    def test_a_question_with_another_text_in_the_history_stops_the_fold(self, long, capsys):
+        question = section_lines(self.text(long), "Questions")[0]
+        assert tb(long, "fold", "T001") == 0
+        mark = section_lines(self.text(long), "Questions")[0]
+        task_file(long).write_text(self.text(long).replace(mark, mark + "\n" + question + " changed"),
+                                   encoding="utf-8")
+        before, history = self.text(long), self.history(long).read_bytes()
+        capsys.readouterr()
+        assert tb(long, "fold", "T001") == 1
+        assert "Q1 is in the history with another text than in the task file" in capsys.readouterr().err
+        assert self.text(long) == before and self.history(long).read_bytes() == history
+
+    def test_a_missing_history_is_a_problem(self, long, capsys):
+        assert tb(long, "fold", "T001") == 0
+        self.history(long).unlink()
+        capsys.readouterr()
+        assert tb(long, "check") == 1
+        assert ("00-Conception/T001-long-runner.md: names a folded history, but History/T001.md does not exist "
+                "(bring the file back from version control)") in capsys.readouterr().err
+
+    def test_a_failed_write_of_the_task_file_leaves_no_history(self, long, capsys, monkeypatch):
+        from taskboard import store
+        before = self.text(long)
+
+        def failing(root, path, data, expected_hash):
+            raise textedit.WriteError("Could not write the file: disk full")
+        monkeypatch.setattr(store, "atomic_write", failing)
+        assert tb(long, "fold", "T001") == 1
+        assert "disk full" in capsys.readouterr().err
+        assert self.text(long) == before and not self.history(long).exists()
+
+    def test_a_failed_write_of_the_task_file_puts_the_history_back(self, long, capsys, monkeypatch):
+        from taskboard import store
+        assert tb(long, "fold", "T001") == 0
+        for n in range(25):
+            assert tb(long, "log", "T001", f"later {n}") == 0
+        before, history = self.text(long), self.history(long).read_bytes()
+
+        def failing(root, path, data, expected_hash):
+            raise textedit.WriteError("Could not write the file: disk full")
+        monkeypatch.setattr(store, "atomic_write", failing)
+        assert tb(long, "fold", "T001") == 1
+        assert self.text(long) == before and self.history(long).read_bytes() == history
+
+    def test_line_endings_and_continuation_lines(self):
+        text = self_made_task(questions=["- **Q1** (answered 2026-10-02, Alex, for user): Which? → a",
+                                         "  with a second line",
+                                         "- **Q2** (open, for user): Open?",
+                                         "  and its second line",
+                                         "- **Q3** (answered 2026-10-03, Alex): Old form? → b"],
+                              log=[f"- 2026-10-0{n} supervisor: step {n}." for n in range(1, 6)]).replace("\n", "\r\n")
+        new, history, moved = textedit.fold(text, None, "T001", "AI/Tasks/History/T001.md", "2026-10-09",
+                                            "supervisor", keep_log=3)
+        assert "\n" not in new.replace("\r\n", "") and "\n" not in history.replace("\r\n", "")
+        assert section_lines(history, "Questions") == ["- **Q1** (answered 2026-10-02, Alex, for user): Which? → a",
+                                                       "  with a second line",
+                                                       "- **Q3** (answered 2026-10-03, Alex): Old form? → b"]
+        assert section_lines(new, "Questions") == [
+            "Folded: 2 answered questions (Q1 to Q3) in AI/Tasks/History/T001.md",
+            "- **Q2** (open, for user): Open?", "  and its second line"]
+        assert section_lines(history, "Log") == [f"- 2026-10-0{n} supervisor: step {n}." for n in (1, 2, 3)]
+        assert moved["question_count"] == 2 and moved["log_count"] == 3
+        assert section_lines(new, "Log") == ["Folded: 3 earlier log lines in AI/Tasks/History/T001.md",
+                                             "- 2026-10-04 supervisor: step 4.", "- 2026-10-05 supervisor: step 5.",
+                                             "- 2026-10-09 supervisor: folded 2 answered questions and 3 log lines "
+                                             "into the history."]
+
+    def test_one_question_and_one_line_are_named_in_the_singular(self):
+        text = self_made_task(questions=["- **Q7** (answered 2026-10-02, Alex, for user): Which? → a"],
+                              log=["- 2026-10-01 supervisor: one.", "- 2026-10-02 supervisor: two."])
+        new, _, _ = textedit.fold(text, None, "T001", "H/T001.md", "2026-10-09", "supervisor", keep_log=2)
+        assert "Folded: 1 answered question (Q7) in H/T001.md" in new
+        assert "Folded: 1 earlier log line in H/T001.md" in new
+        assert new.endswith("- 2026-10-09 supervisor: folded 1 answered question and 1 log line into the history.\n")
+
+    @pytest.mark.parametrize("fold", [{"keep_log": 0}, {"warn_chars": -1}, {"warn_chars": "9"}, {"other": 1}, 5])
+    def test_invalid_setting_is_refused(self, repo, capsys, fold):
+        configure(repo, fold=fold)
+        assert tb(repo, "check") == 2
+        assert "fold" in capsys.readouterr().err
+
+
+def self_made_task(questions=(), log=("- 2026-10-01 supervisor: created.",)) -> str:
+    return ("---\nid: T001\ntitle: A task\ntype: bug\npriority: high\nowner: null\ncreated: 2026-10-01\n"
+            "updated: 2026-10-02\nwaiting_on: null\nblocked_by: []\nplan: null\nbranch: null\npr: null\n---\n\n"
+            "## Problem\nP\n\n## Approach\n\n## Acceptance\n\n## Questions\n" + "".join(q + "\n" for q in questions)
+            + "\n## Decisions\n\n## Log\n" + "".join(line + "\n" for line in log))
+
+
+class TestFoldWarning:
+    """The check names the tasks that carry more closed history than fold.warn_chars; tb fold --all takes them."""
+
+    @pytest.fixture
+    def board(self, repo, capsys):
+        long_task(repo, capsys, open_questions=0)
+        text = task_file(repo).read_text(encoding="utf-8")
+        for state, number in (("01-Refinement", 2), ("03-Implementation", 3), ("04-CodeReview", 4),
+                              ("05-UserReview", 5), ("07-Done", 6), ("08-Dropped", 7)):
+            (repo / "AI" / "Tasks" / state / f"T00{number}-x.md").write_text(
+                text.replace("id: T001", f"id: T00{number}"), encoding="utf-8")
+        many(repo, "02-Ready", [8])
+        self.closed = cli.closed_history(task(repo), 20)
+        return repo
+
+    def warnings(self, repo, capsys, command="check"):
+        tb(repo, command)
+        return [line for line in capsys.readouterr().out.splitlines() if line.startswith("warning:")]
+
+    def test_what_a_fold_would_move_is_measured(self, board):
+        closed = self.closed
+        log = section_lines(task_file(board).read_text(encoding="utf-8"), "Log")
+        questions = section_lines(task_file(board).read_text(encoding="utf-8"), "Questions")
+        assert closed["questions"] == 3 and closed["log"] == len(log) - 20
+        assert closed["chars"] == sum(len(line) + 1 for line in questions + log[:-20])
+
+    def test_default_limit_is_silent_on_a_small_board(self, board, capsys):
+        assert self.warnings(board, capsys) == []
+
+    def test_tasks_over_the_limit_are_named_most_first(self, board, capsys):
+        configure(board, fold={"warn_chars": 100})
+        path = task_file(board, "T005")
+        path.write_text(path.read_text(encoding="utf-8") + "- 2026-10-07 supervisor: one more line.\n",
+                        encoding="utf-8")
+        chars = self.closed["chars"]
+        first = len(section_lines(path.read_text(encoding="utf-8"), "Log")[-21]) + 1 + chars
+        assert self.warnings(board, capsys) == [
+            f"warning: 3 tasks carry more than 100 characters of closed history each (T005 {first}, T001 {chars}, "
+            f"T002 {chars}): tb fold <id>, or tb fold --all"]
+        assert self.warnings(board, capsys, "board") == self.warnings(board, capsys)
+
+    def test_more_than_three_are_counted(self, board, capsys):
+        configure(board, fold={"warn_chars": 100})
+        text = task_file(board).read_text(encoding="utf-8")
+        for number in (11, 12):
+            (board / "AI" / "Tasks" / "06-Deploy" / f"T0{number}-x.md").write_text(
+                text.replace("id: T001", f"id: T0{number}"), encoding="utf-8")
+        warnings = self.warnings(board, capsys)
+        assert len(warnings) == 1 and "warning: 5 tasks carry more than 100 characters" in warnings[0]
+        assert warnings[0].endswith(" and 2 more): tb fold <id>, or tb fold --all")
+
+    def test_one_task_is_named_with_its_command(self, repo, capsys):
+        long_task(repo, capsys, open_questions=0)
+        configure(repo, fold={"warn_chars": 100})
+        closed = cli.closed_history(task(repo), 20)
+        assert self.warnings(repo, capsys) == [
+            f"warning: T001 carries {closed['chars']} characters of closed history (3 answered question(s), "
+            f"{closed['log']} earlier log line(s)): tb fold T001"]
+
+    def test_zero_turns_the_warning_off(self, board, capsys):
+        configure(board, fold={"warn_chars": 0})
+        assert self.warnings(board, capsys) == []
+
+    def test_fold_all_takes_the_named_tasks_and_no_other(self, board, capsys):
+        configure(board, fold={"warn_chars": 100})
+        untouched = {n: task_file(board, n).read_text(encoding="utf-8")
+                     for n in ("T003", "T004", "T006", "T007", "T008")}
+        capsys.readouterr()
+        assert tb(board, "fold", "--all") == 0
+        out = capsys.readouterr().out.splitlines()
+        assert [line.split(":")[0] for line in out[:3]] == ["T001", "T002", "T005"]
+        assert out[3] == "commit: tasks: folded T001, T002, T005"
+        histories = sorted(p.name for p in (board / "AI" / "Tasks" / "History").iterdir())
+        assert histories == ["T001.md", "T002.md", "T005.md"]
+        for number, text in untouched.items():
+            assert task_file(board, number).read_text(encoding="utf-8") == text
+        assert self.warnings(board, capsys) == []
+        assert tb(board, "fold", "--all") == 0
+        assert "Nothing to fold: no task carries more closed history than fold.warn_chars (100)." in \
+            capsys.readouterr().out
+
+    def test_done_prints_the_warning(self, board, capsys):
+        configure(board, fold={"warn_chars": 100})
+        config = load_board_config(str(board / ".claude" / "board" / "board.json"))
+        boards, _ = cli.check_all(config)
+        assert len(cli.board_warnings(config, boards)) == 1 and "tb fold --all" in cli.board_warnings(config, boards)[0]
+
+
 class TestTypeRules:
     """The per-type move rules come from `type_rules` in board.json (workflow.DEFAULT_TYPE_RULES without it)."""
 

@@ -19,7 +19,7 @@ from taskboard.store import content_hash
 from taskboard.vcs import git as gitvcs
 from taskboard.vcs import svn as svnvcs
 from taskboard.textedit import (ConflictError, EditError, ForbiddenError, NotFoundError, add_note,
-                                answer_question)
+                                answer_question, fold)
 from taskboard.web.app import create_app, search_text
 from taskboard.web.options import parse_options, question_texts
 from taskboard.web.render import render_markdown
@@ -1682,6 +1682,63 @@ class TestPlanView:
     def test_plan_view_needs_a_loopback_host(self, plan_client):
         assert plan_client.get("/plan/2610-01-A-Plan.md",
                                base_url="http://attacker.example:5070").status_code == 403
+
+
+@pytest.fixture
+def folded_client(root, tmp_path):
+    """A board whose repo is tmp_path; T001 is folded: its answered question (the only place that names a
+    quagga) and its Log line are in Tasks/History/T001.md."""
+    text, history, _ = fold(TASK.replace("Old?", "Old quagga?"), None, "T001", "Tasks/History/T001.md",
+                            "2026-10-07", "supervisor", keep_log=1)
+    (root / "01-Refinement" / "T001-a-task.md").write_bytes(text.encode())
+    (root / "History").mkdir()
+    (root / "History" / "T001.md").write_bytes(history.encode())
+    config = validate_board_config({"repo_root": str(tmp_path), "main_branch": "master",
+                                    "sources": [{"name": "public", "root": "Tasks", "editable": True}]})
+    return LocalClient(create_app(config).test_client())
+
+
+class TestHistoryView:
+    """A folded task (tb fold) links its history; the history is a read-only page and part of the search."""
+
+    def test_the_task_page_links_the_history(self, folded_client):
+        html = folded_client.get(TASK_URL).get_data(as_text=True)
+        link = '<a href="/history/public/T001">Tasks/History/T001.md</a>'
+        assert f"<p>Folded: 1 answered question (Q1) in {link}</p>" in html
+        assert f"<p>Folded: 1 earlier log line in {link}</p>" in html
+        assert "quagga" not in html and "Which one?" in html
+
+    def test_the_history_is_rendered_read_only(self, folded_client):
+        response = folded_client.get("/history/public/T001")
+        html = response.get_data(as_text=True)
+        assert response.status_code == 200
+        assert "<h1>T001 history</h1>" in html and "Old quagga? → yes" in html and "supervisor: created." in html
+        assert '<a href="/task/public/T001">Back to T001</a><a href="/">Back to the board</a>' in html
+        assert "Tasks/History/T001.md · read-only" in html
+        assert "<form" not in html.split("</header>", 1)[1] and 'data-mode="plan"' in html
+
+    def test_a_task_without_history_and_a_wrong_address_are_not_found(self, folded_client, root):
+        (root / "History" / "notes.md").write_text("# Notes\n", encoding="utf-8")  # a file, but no task's history
+        for url in ("/history/public/T002", "/history/public/T999", "/history/public/a-task",
+                    "/history/public/notes", "/history/nowhere/T001",
+                    "/history/public/..%2F01-Refinement%2FT001-a-task"):
+            assert folded_client.get(url).status_code == 404, url
+
+    def test_a_path_that_is_not_a_history_file_stays_text(self, folded_client, root):
+        path = root / "01-Refinement" / "T001-a-task.md"
+        text = "See Tasks/History/T002.md and Tasks/History/notes.md and Tasks/01-Refinement/T001-a-task.md."
+        path.write_text(path.read_text(encoding="utf-8").replace("Something.", text), encoding="utf-8")
+        (root / "History" / "notes.md").write_text("notes\n", encoding="utf-8")
+        assert f"<p>{text}</p>" in folded_client.get(TASK_URL).get_data(as_text=True)
+
+    def test_the_search_reads_the_history(self, folded_client):
+        assert found(folded_client, "quagga") == ["T001"]
+        assert found(folded_client, "quagga which") == ["T001"]
+        assert found(folded_client, "quagga zebra") == []
+
+    def test_the_history_folder_is_no_problem_on_the_board(self, folded_client):
+        html = folded_client.get("/").get_data(as_text=True)
+        assert "not a state folder" not in html and set(cards(html)) == {"T001", "T002"}
 
 
 class TestTheme:

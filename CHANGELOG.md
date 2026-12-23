@@ -7,6 +7,57 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.13.0 - 2026-12-11
+
+A long-running task file stays short: `tb fold` moves its closed history into a history file, word for word.
+
+- **`tb fold <id>`.** Moves the answered questions and all but the last 20 Log lines of a task file to
+  `AI/Tasks/History/<id>.md` (the folder `History` of the task folder). The header, Problem, Approach,
+  Acceptance, the open questions, every decision and the recent Log stay in the task file. One line at the top
+  of each folded section says what the history holds, for example `Folded: 63 answered questions (Q1 to Q63) in
+  AI/Tasks/History/T012.md`. A later fold adds to the same history file. Measured on a real task file of 181,851
+  characters with 63 answered questions: 58,498 characters afterwards.
+- **Nothing is lost or renumbered.** `tb ask` numbers the next question after the highest one of the file and
+  the history. `tb show <id> Q<n>` prints a question in full from either. `tb find` and the web board's search
+  match the history, and the task's page links it; it opens as a read-only page.
+- **The check names the tasks to fold.** `tb check`, `tb board` and `tb done` print one warning that names the
+  tasks which carry more than 10,000 characters of closed history (`fold.warn_chars` in `board.json`), and
+  `tb fold --all` folds them. Tasks in 03, 04, 07 and 08 are not named, and `tb fold` is refused in 03 and 04,
+  where an agent works with the file. Nothing folds by itself.
+- **Safe to interrupt.** The history file is written first, then the task file, both under the write lock; when
+  the task file cannot be written, the history is put back. Should a fold be cut off in between, `tb check`
+  reports the questions that are in both files, and `tb fold <id>` again repairs it.
+- The task folder may hold the folder `History`: the check no longer calls it "not a state folder". Its files are
+  named `<id>.md`, without a slug, so nothing that looks for task files finds them.
+
+**For the agents**
+
+- Supervisor: when `tb check` names tasks that carry closed history, fold them in that step (`tb fold <id>`, or
+  `tb fold --all`) and commit as usual (`tb done` commits the history files). Never move lines by hand and never
+  edit a history file.
+- Supervisor: after a fold the answered questions are no longer in the task file. What binds is in Decisions,
+  which never move; a question in full: `tb show <id> Q<n>`. The rules are in `AI/Tasks/README.md` ("History")
+  and `AI/Methodology.md` ("Context management").
+- Executors and reviewers: a line `Folded: ...` at the top of Questions or Log names the task's history. Work
+  from the task file and open the history only for a question you need in full.
+- Coordinators: fold your own tasks the same way.
+- Nothing changes for a task that is never folded.
+
+**Upgrade steps**
+
+- Restart a running web board and the watcher, so that both run the new code (stop the watcher's background
+  command and start it again as the `board-watch` skill describes; a board started by hand: `tb serve` again).
+- This is the migration of the existing long runners, and it needs no script: after the update run `tb check`,
+  then `tb fold --all`, `tb check` again and `tb done "folded long tasks"`. A task that is in 03 or 04 now is
+  named once it has left those states.
+- A project with its own tooling that reads the task folder: the folder `History` is new there.
+- Optional, with the user: `"fold": {"warn_chars": <n>, "keep_log": <n>}` in `.claude/board/board.json`;
+  `"warn_chars": 0` turns the warning off.
+
+**Settings**
+
+- None in the answers. `fold.warn_chars` (default 10000) and `fold.keep_log` (default 20) in `board.json`.
+
 ## 1.12.0 - 2026-12-11
 
 The check of the supervisor's handover fits a busy board: its size limits grow with the tasks in work, and it

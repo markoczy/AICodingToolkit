@@ -18,8 +18,9 @@ from ..cache import TaskCache
 from ..commit import write_and_commit
 from ..config import board_id, host_allowed, schema_of
 from ..idle import Activity
-from ..model import (FILE_PATTERN, STATES, check_tasks, effective_owner, id_order, is_date, is_ticket,
-                     parse_task, query_words, search_text, task_ids, ticket_label, ticket_link, waits_on_person)
+from ..model import (FILE_PATTERN, HISTORY_DIR, HISTORY_FILE, STATES, check_tasks, effective_owner, history_path,
+                     id_order, is_date, is_ticket, parse_task, query_words, read_history, search_text, task_ids,
+                     ticket_label, ticket_link, waits_on_person)
 from ..store import (apply_edit, content_hash, find_task_files, find_task_id, main_branch_block,
                      task_file_path)
 from ..textedit import MAX_INPUT_LENGTH, EditError, ForbiddenError, add_note, answer_question
@@ -141,6 +142,12 @@ def limit_entries(entries: list[dict], limit: int) -> list[dict]:
             shown.append(entry)
             free -= 1
     return shown
+
+
+def _search_text(task: dict, root: str) -> str:
+    """What the search matches a task against: its file and its folded history (model.search_text)."""
+    m = FILE_PATTERN.match(task["file"])
+    return search_text(task, read_history(root, m.group(1)) if m else None)
 
 
 def _load_sources(config: dict, cache: TaskCache) -> dict[str, tuple[dict, list[str]]]:
@@ -266,6 +273,21 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
         """For a repo-relative path as tasks write it (`plan: AI/Plans/....md`)."""
         return plan_url(os.path.join(config["repo_root_path"], path))
 
+    def history_url(path: str) -> str | None:
+        """The history view's URL of a repo-relative path as `tb fold` writes it into a task file
+        (`AI/Tasks/History/T012.md`), when that history file exists in a source; else None."""
+        target = os.path.normpath(os.path.join(config["repo_root_path"], path))
+        match = HISTORY_FILE.fullmatch(os.path.basename(target))
+        for source in config["sources"]:
+            if match and same_path(os.path.dirname(target), os.path.join(source["root_path"], HISTORY_DIR)) \
+                    and os.path.isfile(target):
+                return url_for("history", source_name=source["name"], task_id=match.group(1))
+        return None
+
+    def task_link_url(path: str) -> str | None:
+        """For a path in a task's text: a plan, or a task's folded history."""
+        return repo_plan_url(path) or history_url(path)
+
     def plan_link_url(href: str) -> str | None:
         """For a relative link in a plan: another plan, or a task file in a source (by id, wherever it is now)."""
         target = os.path.normpath(os.path.join(plans_path, href.split("#")[0].split("?")[0]))
@@ -359,7 +381,7 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
             body = normalized[end + 4:] if normalized.startswith("---") and end >= 0 else normalized
         return render_template(
             "task.html", source=source, state=state, file=file_name, task=task, header=task["header"],
-            body=render_markdown(body, repo_plan_url), questions=_open_questions(task) if text is not None else [],
+            body=render_markdown(body, task_link_url), questions=_open_questions(task) if text is not None else [],
             problems=[p for p in source_problems if p.startswith(rel + ":")],
             block_reason=(_edit_block_reason(source, state, config["main_branch"], vcs.name) if text is not None
                           else "The file can't be read."),
@@ -430,7 +452,8 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
                     continue
                 totals[task["state"]] += 1
                 if words:
-                    text = cache.memo(task, "search", search_text)
+                    # A fold rewrites the task file, so the memo of a task never outlives its history.
+                    text = cache.memo(task, "search", lambda t, root=source["root_path"]: _search_text(t, root))
                     if not all(word in text for word in words):
                         continue
                 found[task["state"]].append(_entry(source, task, waiting_me))
@@ -598,6 +621,23 @@ def create_app(config: dict, updater=None, activity: Activity | None = None, com
         return render_template("plan.html", file=file_name, path=f"{config['plans_dir']}/{file_name}",
                                title=title, body=render_document(text, plan_link_url), refresh_ms=refresh_ms,
                                fingerprint="", mode="plan")
+
+    @app.get("/history/<source_name>/<task_id>")
+    def history(source_name: str, task_id: str):
+        """The folded history of a task (`tb fold`), rendered read-only like the task's text."""
+        source = sources.get(source_name)
+        if source is None or not HISTORY_FILE.fullmatch(f"{task_id}.md"):
+            abort(404)
+        text = read_history(source["root_path"], task_id)
+        if text is None:
+            abort(404)
+        path = os.path.relpath(history_path(source["root_path"], task_id), config["repo_root_path"])
+        back = None
+        if find_task_files(source["root_path"], task_id):
+            back = {"url": url_for("locate", source_name=source_name, task_id=task_id), "label": f"Back to {task_id}"}
+        return render_template("plan.html", file=f"{task_id} history", path=path.replace(os.sep, "/"),
+                               title=f"{task_id} history", body=render_markdown(text, task_link_url), back=back,
+                               refresh_ms=refresh_ms, fingerprint="", mode="plan")
 
     @app.get("/api/update")
     def api_update():

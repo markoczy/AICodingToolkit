@@ -46,8 +46,12 @@ What the format guarantees:
 
 - **The file is the memory of the task.** Whoever picks it up, a new supervisor session, an executor, a
   reviewer, another developer, reads the same problem, approach, acceptance and decisions.
-- **Questions keep their number and stay in the file**, so nothing is asked twice and every decision names who
+- **Questions keep their number and are never lost**, so nothing is asked twice and every decision names who
   took it and when.
+- **A long-running task stays short.** `tb fold` moves the answered questions and the older log lines of a task,
+  word for word, into a history file next to the task folders (`AI/Tasks/History/<id>.md`). The open questions,
+  every decision and the recent log stay in the task file, so an agent that picks the task up reads what is
+  live and not weeks of history. The check names the tasks to fold; nothing folds by itself.
 - **The log is append-only**: every state change and every material edit leaves a line.
 - **`waiting_on` always says whose turn it is**, which is what the board's columns, badges and the watcher use.
 - **A task can point at a ticket elsewhere.** The optional header line `external_ticket: PROJ-123` (a key, or
@@ -141,6 +145,7 @@ tb board                      # the tasks per state, plus the consistency check 
 tb board --mine               # only your tasks
 tb find export csv            # the tasks that mention every word, in every state
 tb show T012                  # one task: header, open questions, last log lines, allowed next states
+tb fold T012                  # a long runner: answered questions and older log lines move to its history file
 tb check                      # the consistency check alone; exit 1 on problems
 tb new --title "..." --type bug --priority high --problem "..."
 tb ask T012 --for user "Which separator? (a) comma (recommended) (b) semicolon"
@@ -161,7 +166,8 @@ Rules the tool enforces so that people and agents cannot break the board by acci
   place and task files out of merge conflicts.
 - Every write sets `updated`, appends the log line and keeps `waiting_on` consistent with the open questions.
 - `tb check` finds what would confuse the next reader: a task in `03` that waits on you, a finished task with an
-  open question, a handover that grew too long or still names finished tasks.
+  open question, a handover that grew too long or still names finished tasks, a task file that carries too much
+  closed history.
 
 The full reference is generated into every project: `AI/Tasks/README.md` (the file format) and
 `.claude/board/README.md` (every command, every key of `board.json`, the watcher in detail).

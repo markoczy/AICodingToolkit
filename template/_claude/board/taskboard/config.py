@@ -20,7 +20,7 @@ DEFAULT_CONFIG = os.path.join(BOARD_DIR, "board.json")
 
 CONFIG_KEYS = {"title", "repo_root", "vcs", "main_branch", "ownership", "plans_dir", "types", "roles", "host",
                "port", "refresh_seconds", "watch", "sources", "people", "default_owner", "handover", "type_rules",
-               "reload", "resources", "ticket_url", "column_limit"}
+               "reload", "resources", "ticket_url", "column_limit", "fold"}
 SOURCE_KEYS = {"name", "root", "prefix", "editable"}
 WATCH_KEYS = {"quiet_seconds", "poll_seconds", "update_seconds", "update_paths", "update_when_dirty",
               "board_idle_minutes", "hold_seconds"}
@@ -33,6 +33,9 @@ HANDOVER_KEYS = {"path", "max_lines", "max_chars", "max_line_chars", "lines_per_
 HANDOVER_DEFAULTS = {"path": "AI/SupervisorHandover.md", "max_lines": 60, "max_chars": 6000, "max_line_chars": 160,
                      "lines_per_task": 1, "chars_per_task": 100}
 RELOAD_KEYS = {"budget_bytes"}
+# `tb fold` (textedit.fold): warn_chars, the closed history a task file may carry before the check names it (0: no
+# warning); keep_log, the Log lines a fold leaves in the task file.
+FOLD_DEFAULTS = {"warn_chars": 10000, "keep_log": 20}
 SOURCE_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
 PREFIX = re.compile(r"^[A-Z]+$")
 # The version control systems the board knows (taskboard/vcs) with the main line each defaults to.
@@ -288,6 +291,19 @@ def _handover(value, repo_root: str) -> dict | None:
     return result
 
 
+def _fold(value) -> dict:
+    """The `fold` settings with defaults filled in; the key is optional."""
+    if value is None:
+        return dict(FOLD_DEFAULTS)
+    if not isinstance(value, dict) or set(value) - set(FOLD_DEFAULTS):
+        raise BoardConfigError(f"fold must be an object with {', '.join(sorted(FOLD_DEFAULTS))}")
+    result = {**FOLD_DEFAULTS, **value}
+    for key, least in (("warn_chars", 0), ("keep_log", 1)):
+        if not isinstance(result[key], int) or isinstance(result[key], bool) or result[key] < least:
+            raise BoardConfigError(f"fold.{key} must be a whole number of at least {least}, got {result[key]!r}")
+    return result
+
+
 def _check_reload_budget(value) -> None:
     """`reload` of board.json: the settings of the SessionStart reload hook (it reads the file itself)."""
     if value is None:
@@ -470,6 +486,7 @@ def validate_board_config(config: dict, base_dir: str = BOARD_DIR) -> dict:
     result["watch"]["hold_seconds"] = check_hold_seconds(result["watch"]["hold_seconds"])
 
     result["handover"] = _handover(config.get("handover"), result["repo_root_path"])
+    result["fold"] = _fold(config.get("fold"))
     result["resources"] = _resources(config.get("resources"))
     result["ticket_url"] = _ticket_url(config.get("ticket_url"))
     _check_reload_budget(config.get("reload"))

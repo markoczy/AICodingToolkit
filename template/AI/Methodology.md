@@ -233,6 +233,14 @@ finished task outside its notes (a pitfall learnt from a finished task belongs t
 that shows a warning: the limits are made to be kept. It is versioned and committed with the task commits
 (`tasks: ...`), so a supervisor on another machine reads the same state. A new supervisor reads it first.
 
+**Long-running tasks** are kept short by folding. A task that runs for weeks collects answered questions and
+Log lines, and every agent that picks it up would read them all. `tb fold <id>` moves that closed part, word for
+word, to `AI/Tasks/History/<id>.md`; the open questions, every decision and the recent Log stay in the task file
+(`AI/Tasks/README.md`, "History"). `tb check` names the tasks that carry too much closed history: the supervisor
+folds them in the step that shows the warning{{#if multiuser}} (a coordinator its own tasks){{/if}}, never while a task is in 03 or 04. Because the
+answers leave the file, what binds later work must stand in Decisions, where `tb answer` and `tb decide` write it.
+Agents work from the task file and open the history only for a question they need in full (`tb show <id> Q<n>`).
+
 **Compaction** follows the "Compact Instructions" in `CLAUDE.md`: the summary keeps only the role line, the
 current step, unresolved errors, and what happened after the last handover edit; everything in the handover
 or the skill is dropped from it. The first action after a compaction is to sync those items into the handover.

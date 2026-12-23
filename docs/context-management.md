@@ -23,7 +23,7 @@ the whole design:
 
 | Memory | Holds | Lifetime | Written |
 |---|---|---|---|
-| **The task file** | everything about one task: problem, approach, acceptance, every question with its answer, every decision, the log | forever, versioned | at once, through `tb`, whenever a result, an answer or a decision arrives |
+| **The task file** | everything about one task: problem, approach, acceptance, every question with its answer, every decision, the log; for a long runner the answered questions and the older log lines are folded into its history file (`tb fold`) | forever, versioned | at once, through `tb`, whenever a result, an answer or a decision arrives |
 | **`AI/SupervisorHandover.md`** | the live state of the session: tasks in progress and the exact step each is at, running agents with their branch and worktree, open decisions (ids, not texts), notes the next supervisor needs | as long as it is live; versioned | at every step of a running task, in the same breath as the `tb` write; rewritten, never appended to |
 | **The context** | the conversation, tool output, agent messages | until the next compaction or clear | by itself |
 

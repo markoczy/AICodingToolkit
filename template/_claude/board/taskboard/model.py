@@ -50,6 +50,10 @@ WEB_ADDRESS = re.compile(r"https?://[^\s/?#]+[^\s]*", re.IGNORECASE)
 # What board.json's `ticket_url` holds in place of the ticket key.
 TICKET_PLACEHOLDER = "{ticket}"
 REQUIRED_SECTIONS = ["Problem", "Approach", "Acceptance", "Questions", "Decisions", "Log"]
+# The folder of a task folder that holds the folded history of its tasks, one file `<id>.md` per task (written by
+# `tb fold`, see textedit.fold). The file name has no slug, so nothing that looks for task files finds it.
+HISTORY_DIR = "History"
+HISTORY_FILE = re.compile(r"^([A-Z]+\d{3,})\.md$")
 PRIORITIES = ["high", "medium", "low"]
 DEFAULT_TYPES = ["bug", "feature", "refactor", "docs", "research", "ops"]
 DEFAULT_ROLES = ["user", "supervisor", "executor", "reviewer", "researcher"]
@@ -274,7 +278,8 @@ def load_tasks(tasks_dir: str, read: Callable[[str, str, str, str], dict] = read
          "errors": [problems that belong to no single task, e.g. an unknown folder]}
     "header_raw" holds each header value as written (comment removed, quotes kept). Files directly in
     tasks_dir (README.md), hidden files (`.gitkeep`, temporary files) and subfolders of a state folder are
-    ignored. A file that can't be read or decoded still gets an entry, with the reason in its "errors".
+    ignored, and so is the History folder (history_path). A file that can't be read or decoded still gets an
+    entry, with the reason in its "errors".
     read(path, state, file name, path relative to tasks_dir) makes one entry; cache.TaskCache passes its own,
     which parses a file again only when it changed.
     """
@@ -282,7 +287,7 @@ def load_tasks(tasks_dir: str, read: Callable[[str, str, str, str], dict] = read
     errors: list[str] = []
     for entry in sorted(os.listdir(tasks_dir)):
         full = os.path.join(tasks_dir, entry)
-        if os.path.isdir(full) and entry not in STATES and not entry.startswith("."):
+        if os.path.isdir(full) and entry not in STATES and entry != HISTORY_DIR and not entry.startswith("."):
             errors.append(f"{entry}/: not a state folder")
     for state in STATES:
         folder = os.path.join(tasks_dir, state)
@@ -295,6 +300,41 @@ def load_tasks(tasks_dir: str, read: Callable[[str, str, str, str], dict] = read
                 continue
             tasks.append(read(path, state, name, f"{state}/{name}"))
     return {"states": list(STATES), "tasks": tasks, "errors": errors}
+
+
+def history_path(tasks_dir: str, task_id: str) -> str:
+    """Where the folded history of a task is kept: `<tasks_dir>/History/<id>.md`, whatever state the task is in."""
+    return os.path.join(tasks_dir, HISTORY_DIR, f"{task_id}.md")
+
+
+def read_history(tasks_dir: str, task_id: str) -> str | None:
+    """The text of a task's history file; None when the task has none (or it can't be read)."""
+    try:
+        with open(history_path(tasks_dir, task_id), encoding="utf-8", newline="") as f:
+            return f.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def history_ids(tasks_dir: str) -> set[str]:
+    """The ids of the tasks that have a history file."""
+    try:
+        names = os.listdir(os.path.join(tasks_dir, HISTORY_DIR))
+    except OSError:
+        return set()
+    return {m.group(1) for m in map(HISTORY_FILE.match, names) if m}
+
+
+def closed_history(task: dict, keep_log: int) -> dict:
+    """
+    What a task file carries that `tb fold` would move, from the parsed task: {"chars", "questions", "log"}: the
+    answered questions and the Log lines before the last keep_log, counted and measured by their lines.
+    """
+    answered = [line for line in task["sections"].get("Questions", "").split("\n")
+                if (m := QUESTION.match(line)) and m.group(3)]
+    entries = [line for line in task["sections"].get("Log", "").split("\n") if line.startswith("- ")]
+    old = entries[:max(len(entries) - keep_log, 0)]
+    return {"chars": sum(len(line) + 1 for line in answered + old), "questions": len(answered), "log": len(old)}
 
 
 def is_date(value: Any) -> bool:
@@ -498,15 +538,16 @@ def file_order(task: dict) -> tuple:
     return id_order(m.group(1)) if m else id_order(task["file"])
 
 
-def search_text(task: dict) -> str:
+def search_text(task: dict, history: str | None = None) -> str:
     """What a keyword search (the web board's field, `tb find`) matches a task against: id, file name, title,
-    owner, external ticket and the text of every section, lowercased, each whitespace-separated word once (first
-    occurrence order). A query word without whitespace is a substring of the full text exactly when it is a
-    substring of one of these words."""
+    owner, external ticket, the text of every section and the task's folded history (read_history) when given,
+    lowercased, each whitespace-separated word once (first occurrence order). A query word without whitespace is
+    a substring of the full text exactly when it is a substring of one of these words."""
     header = task["header"]
     parts = [str(header.get("id") or ""), task["file"], str(header.get("title") or ""),
              str(header.get("owner") or ""), str(header.get("external_ticket") or "")]
     parts += [f"{name} {text}" for name, text in task["sections"].items()]
+    parts.append(history or "")
     return " ".join(dict.fromkeys(" ".join(parts).lower().split()))
 
 

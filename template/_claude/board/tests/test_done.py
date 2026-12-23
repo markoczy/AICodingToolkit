@@ -115,6 +115,23 @@ class TestDoneGit:
         board_json(repos.a).write_text(json.dumps(data), encoding="utf-8")
         assert cli.done_paths(load_board_config(str(board_json(repos.a)))) == ["AI"]
 
+    def test_a_folded_history_is_committed_with_its_task(self, repos, capsys):
+        new_task(repos.a, "Mine")
+        assert tb(repos.a, "ask", "T001", "--for", "supervisor", "Which?") == 0
+        assert tb(repos.a, "answer", "T001", "Q1", "this one", "--answered-by", "supervisor") == 0
+        assert tb(repos.a, "done", "T001 created") == 0
+        assert tb(repos.a, "fold", "T001") == 0
+        capsys.readouterr()
+        assert tb(repos.a, "done", "T001 folded") == 0
+        shown = git(repos.a, "show", "--stat", "--format=%s", "HEAD")
+        assert "tasks: T001 folded" in shown and "AI/Tasks/History/T001.md" in shown and "T001-mine.md" in shown
+        assert git_status(repos.a, "AI") == "" and origin_master(repos.a) == head(repos.a)
+        git(repos.b, "pull", "-q", "--ff-only")
+        assert tb(repos.b, "show", "T001", "Q1") == 0
+        out = capsys.readouterr().out
+        assert "T001 Q1 (history, AI/Tasks/History/T001.md):" in out and "Which? → this one" in out
+        assert tb(repos.b, "check") == 0
+
     def test_a_handover_warning_is_printed_and_the_commit_made(self, repos, capsys):
         data = json.loads(board_json(repos.a).read_text(encoding="utf-8"))
         data["handover"] = {"max_lines": 1}

@@ -23,9 +23,10 @@ from datetime import date
 from . import slots, textedit, workflow
 from .config import (BoardConfigError, check_hold_seconds, check_idle_minutes, check_update_seconds,
                      listen_host, load_board_config, local_path_of, schema_of, validate_local)
-from .model import (FILE_PATTERN, MAX_TICKET_LENGTH, STATES, check_tasks, effective_owner, file_order,
-                    filter_board, format_board, id_order, is_id, is_ticket, latest_owner_decision, load_tasks,
-                    parse_task, query_words, search_text, task_ids, task_line, ticket_link)
+from .model import (FILE_PATTERN, HISTORY_DIR, MAX_TICKET_LENGTH, STATES, check_tasks, closed_history,
+                    effective_owner, file_order, filter_board, format_board, history_ids, history_path, id_order,
+                    is_id, is_ticket, latest_owner_decision, load_tasks, parse_task, query_words, read_history,
+                    search_text, task_ids, task_line, ticket_link)
 from .store import (apply_edit, atomic_write, content_hash, find_task_files, main_branch_block, move_file,
                     new_problems, next_id, task_write_lock)
 from .textedit import EditError
@@ -130,9 +131,73 @@ def check_all(config: dict) -> tuple[list[tuple[dict, dict]], list[str]]:
     problems: list[str] = []
     many = len(boards) > 1
     for source, board in boards:
-        for p in check_tasks(board, config["repo_root_path"], schema_of(config), source["prefix"], known):
+        found = check_tasks(board, config["repo_root_path"], schema_of(config), source["prefix"], known)
+        for p in found + history_problems(source, board):
             problems.append(f"{source['name']}: {p}" if many else p)
     return boards, problems
+
+
+def history_problems(source: dict, board: dict) -> list[str]:
+    """What is wrong between the task files of a source and their folded histories (textedit.fold): a question
+    that is in both (a fold was interrupted), and a task file that names a history which is not there."""
+    root = source["root_path"]
+    with_history = history_ids(root)
+    problems = []
+    for task in board["tasks"]:
+        m = FILE_PATTERN.match(task["file"])
+        if not m:
+            continue
+        task_id, where = m.group(1), f"{task['state']}/{task['file']}"
+        if task_id in with_history:
+            held = textedit.history_questions(read_history(root, task_id))
+            twice = [q["id"] for q in task["questions"] if q["id"] in held]
+            if twice:
+                problems.append(f"{where}: {', '.join(twice)} also in {HISTORY_DIR}/{task_id}.md (a fold was "
+                                f"interrupted): tb fold {task_id}")
+        elif any(textedit.FOLD_MARK.match(line) for name in ("Questions", "Log")
+                 for line in task["sections"].get(name, "").split("\n")):
+            problems.append(f"{where}: names a folded history, but {HISTORY_DIR}/{task_id}.md does not exist "
+                            f"(bring the file back from version control)")
+    return problems
+
+
+def fold_candidates(config: dict, boards) -> list[tuple[dict, dict, dict]]:
+    """(source, task, closed_history) of every task that carries more closed history than `fold.warn_chars`, the
+    most first. A task in 03 or 04 is left out (an agent works with the file), and so is a finished one (nobody
+    reads it to work on it)."""
+    limit, keep_log = config["fold"]["warn_chars"], config["fold"]["keep_log"]
+    found = []
+    for source, board in boards:
+        for task in board["tasks"]:
+            if task["state"] in workflow.WORKING + tuple(STATES[-2:]) or not FILE_PATTERN.match(task["file"]):
+                continue
+            closed = closed_history(task, keep_log)
+            if limit and closed["chars"] > limit:
+                found.append((source, task, closed))
+    return sorted(found, key=lambda item: -item[2]["chars"])
+
+
+FOLD_IDS_SHOWN = 3
+
+
+def fold_warnings(config: dict, boards) -> list[str]:
+    """One line that names the tasks `tb fold` should take (fold_candidates); none when there is none."""
+    found = [(FILE_PATTERN.match(task["file"]).group(1), closed) for _, task, closed in fold_candidates(config, boards)]
+    if not found:
+        return []
+    if len(found) == 1:
+        task_id, closed = found[0]
+        return [f"{task_id} carries {closed['chars']} characters of closed history ({closed['questions']} answered "
+                f"question(s), {closed['log']} earlier log line(s)): tb fold {task_id}"]
+    shown = ", ".join(f"{task_id} {closed['chars']}" for task_id, closed in found[:FOLD_IDS_SHOWN])
+    more = f" and {len(found) - FOLD_IDS_SHOWN} more" if len(found) > FOLD_IDS_SHOWN else ""
+    return [f"{len(found)} tasks carry more than {config['fold']['warn_chars']} characters of closed history each "
+            f"({shown}{more}): tb fold <id>, or tb fold --all"]
+
+
+def board_warnings(config: dict, boards) -> list[str]:
+    """Every warning of the check: the handover's, then the tasks to fold."""
+    return handover_warnings(config, boards) + fold_warnings(config, boards)
 
 
 TASK_ID_IN_TEXT = re.compile(r"(?<![A-Za-z0-9])[A-Z]+\d{3,}(?![A-Za-z0-9])")
@@ -342,9 +407,16 @@ def states_arg(names: list[str] | None) -> list[str] | None:
         raise CliError(str(exc)) from exc
 
 
+def history_of(source: dict, task: dict) -> str | None:
+    """The folded history of a task (model.read_history); None when it has none."""
+    m = FILE_PATTERN.match(task["file"])
+    path = history_path(source["root_path"], m.group(1)) if m else None
+    return read_history(source["root_path"], m.group(1)) if path and os.path.isfile(path) else None
+
+
 def cmd_find(config: dict, args) -> int:
-    """The tasks whose text holds every word (model.search_text: id, file name, title, owner, external ticket
-    and every section), in every state unless --state narrows it. No check, no change."""
+    """The tasks whose text holds every word (model.search_text: id, file name, title, owner, external ticket,
+    every section and the folded history), in every state unless --state narrows it. No check, no change."""
     words = query_words(" ".join(args.words))
     if not words:
         raise CliError("tb find needs at least one word")
@@ -361,7 +433,8 @@ def cmd_find(config: dict, args) -> int:
             continue
         tasks = [t for t in load_tasks(source["root_path"])["tasks"] if states is None or t["state"] in states]
         searched += len(tasks)
-        found = [t for t in tasks if all(word in search_text(t) for word in words)]
+        found = [t for t in tasks if all(word in text for text in [search_text(t, history_of(source, t))]
+                                         for word in words)]
         found.sort(key=lambda t: (STATES.index(t["state"]), file_order(t)))
         if found and many:
             print(f"== {source['name']} ==")
@@ -377,7 +450,7 @@ def cmd_find(config: dict, args) -> int:
 
 def print_problems(config: dict, boards, problems: list[str]) -> int:
     total = sum(len(b["tasks"]) for _, b in boards)
-    for w in handover_warnings(config, boards):
+    for w in board_warnings(config, boards):
         print(f"\nwarning: {w}")
     if problems:
         print(f"\n{len(problems)} problem(s):", file=sys.stderr)
@@ -403,9 +476,31 @@ def owner_text(config: dict, header: dict) -> str:
     return f"- ({default})" if default else "-"
 
 
+def show_questions(config: dict, source: dict, task_id: str, text: str, history: str | None,
+                   wanted: list[str]) -> int:
+    """`tb show ID Q<n>...`: the full line of each question, from the task file or from its history."""
+    here = textedit.history_questions("## Questions\n" + parse_task(text, "", "", "")["sections"].get("Questions", ""))
+    held = textedit.history_questions(history)
+    for raw in wanted:
+        qid = raw.upper()
+        if qid in here:
+            print(f"{task_id} {qid}:\n{here[qid]}")
+        elif qid in held:
+            print(f"{task_id} {qid} (history, {rel(config, history_path(source['root_path'], task_id))}):\n{held[qid]}")
+        else:
+            top = max([int(q[1:]) for q in list(here) + list(held)], default=0)
+            raise CliError(f"{task_id} has no {raw} (its questions go up to Q{top})" if top
+                           else f"{task_id} has no question")
+    return 0
+
+
 def cmd_show(config: dict, args) -> int:
     source, state, name = locate(config, args.id)
     text, task = read_task(source, state, name)
+    task_id = FILE_PATTERN.match(name).group(1)
+    history = read_history(source["root_path"], task_id)
+    if args.questions:
+        return show_questions(config, source, task_id, text, history, args.questions)
     h = task["header"]
     print(f"{h.get('id')}: {h.get('title')}")
     print(f"file: {rel(config, os.path.join(source['root_path'], state, name))}")
@@ -424,7 +519,14 @@ def cmd_show(config: dict, args) -> int:
     for q in open_q:
         print(f"  {q['id']} (for {q['for']}): {q['text']}")
     log = [s for s in task["sections"].get("Log", "").split("\n") if s.startswith("- ")]
-    print(f"last log lines ({len(log)} total):")
+    if history is None:
+        print(f"last log lines ({len(log)} total):")
+    else:
+        old_log = sum(1 for line in textedit.history_lines(history, "Log") if line.startswith("- "))
+        print(f"history: {rel(config, history_path(source['root_path'], task_id))} "
+              f"({len(textedit.history_questions(history))} answered questions, {old_log} log lines; "
+              f"tb show {task_id} Q<n> prints one question)")
+        print(f"last log lines ({len(log) + old_log} total, {old_log} of them in the history):")
     for line in log[-args.log_lines:]:
         print(f"  {line}")
     allowed = workflow.allowed_moves(h.get("type"), state, config["type_rules"])
@@ -492,7 +594,8 @@ def cmd_move(config: dict, args) -> int:
                 raise CliError(f"--to must be a person in board.json people "
                                f"({', '.join(config.get('people', [])) or 'none configured'}), got {args.to!r}")
             question = textedit.addressed(args.to, question)
-        text, asked = textedit.ask_question(text, "user", question, today(), args.by)
+        after = textedit.history_top(read_history(source["root_path"], FILE_PATTERN.match(name).group(1)))
+        text, asked = textedit.ask_question(text, "user", question, today(), args.by, after)
 
     fields: dict = {}
     if args.branch is not None:
@@ -603,6 +706,102 @@ def cmd_log(config: dict, args) -> int:
                      f"{task_id}: log line added.", f"{task_id} log")
 
 
+def fold_task(config: dict, source: dict, state: str, name: str, keep_log: int, by: str) -> tuple[str, list[str]]:
+    """
+    Fold one task file (textedit.fold): the history file is written first, then the task file, both under the
+    write lock; when the task file can't be written the history is put back as it was. Returns (what happened,
+    the problems of the written file).
+    """
+    root = source["root_path"]
+    task_id = FILE_PATTERN.match(name).group(1)
+    path = history_path(root, task_id)
+    ref = rel(config, path)
+    done: dict = {}
+
+    def edit(text: str) -> str:
+        try:
+            with open(path, "rb") as f:
+                before = f.read()
+        except FileNotFoundError:
+            before = None
+        try:
+            history = before.decode("utf-8") if before is not None else None
+        except UnicodeDecodeError as exc:
+            raise EditError(f"The history file is not UTF-8: {exc} ({ref})") from exc
+        new_text, new_history, moved = textedit.fold(text, history, task_id, ref, today(), by, keep_log)
+        data = new_history.encode("utf-8")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        atomic_write(os.path.dirname(path), path, data, content_hash(before) if before is not None else None)
+        done.update(before=before, written=content_hash(data), moved=moved, sizes=(len(text), len(new_text)))
+        return new_text
+
+    try:
+        problems = apply_edit(source, state, name, None, edit, config["main_branch"], schema_of(config),
+                              config["repo_root_path"], vcs=vcs_of(config))
+    except BaseException:
+        if "written" in done:  # the task file was not written: the history goes back to what it was
+            try:
+                if done["before"] is None:
+                    os.remove(path)
+                else:
+                    atomic_write(os.path.dirname(path), path, done["before"], done["written"])
+            except (OSError, EditError):
+                pass
+        raise
+    moved, (before_size, after_size) = done["moved"], done["sizes"]
+    parts = []
+    if moved["question_count"]:
+        parts.append(f"{moved['question_count']} answered question(s)")
+    if moved["log_count"]:
+        parts.append(f"{moved['log_count']} log line(s)")
+    return (f"{task_id}: folded {' and '.join(parts)} into {ref} ({before_size} -> {after_size} characters).",
+            problems)
+
+
+def cmd_fold(config: dict, args) -> int:
+    """
+    Move the closed part of a task file (answered questions, older Log lines) into its history file, word for
+    word. One task by id, or --all: every task the check names (fold_candidates). Refused in 03-Implementation
+    and 04-CodeReview, where an agent works with the file.
+    """
+    keep_log = config["fold"]["keep_log"] if args.keep_log is None else args.keep_log
+    if keep_log < 1:
+        raise CliError("--keep-log must be 1 or more")
+    if bool(args.id) == args.all:
+        raise CliError("give one task id, or --all")
+    if not args.all:
+        task_id = args.id.upper()
+        source, state, name = locate(config, task_id)
+        if state in workflow.WORKING:
+            raise CliError(f"{task_id} is in {state}: an agent works with the file. Fold it when it has left "
+                           f"{workflow.IMPL} and {workflow.CR}.")
+        what, problems = fold_task(config, source, state, name, keep_log, args.by)
+        return report_edit(config, source, state, name, what, f"{task_id} folded", problems)
+    boards, _ = check_all(config)
+    folded, failed = [], 0
+    for source, task, _ in fold_candidates(config, boards):
+        task_id = FILE_PATTERN.match(task["file"]).group(1)
+        try:
+            what, problems = fold_task(config, source, task["state"], task["file"], keep_log, args.by)
+        except EditError as exc:
+            failed += 1
+            print(f"{task_id}: not folded: {exc}", file=sys.stderr)
+            continue
+        folded.append(task_id)
+        print(what)
+        for p in problems:
+            failed += 1
+            print(f"  problem: {p}", file=sys.stderr)
+    if not folded and not failed:
+        print("Nothing to fold: no task carries more closed history than fold.warn_chars "
+              f"({config['fold']['warn_chars']}).")
+        return 0
+    if folded:
+        more = f" and {len(folded) - 5} more" if len(folded) > 5 else ""
+        print(f"commit: tasks: folded {', '.join(folded[:5])}{more}")
+    return 1 if failed else 0
+
+
 def cmd_ask(config: dict, args) -> int:
     task_id = args.id.upper()
     question = args.text
@@ -616,11 +815,13 @@ def cmd_ask(config: dict, args) -> int:
         raise CliError(f"--for must be one of {', '.join(config['roles'])}")
     asked = {}
 
+    source, state, name = locate(config, task_id)
+
     def edit(text: str) -> str:
-        new_text, qid = textedit.ask_question(text, args.for_role, question, today(), args.by)
+        after = textedit.history_top(read_history(source["root_path"], task_id))
+        new_text, qid = textedit.ask_question(text, args.for_role, question, today(), args.by, after)
         asked["id"] = qid
         return new_text
-    source, state, name = locate(config, task_id)
     if state in (workflow.DONE, workflow.DROP):
         raise CliError(f"{task_id} is in {state}; reopen it first or create a new task.")
     if args.for_role == "user" and state in workflow.WORKING:
@@ -1013,7 +1214,7 @@ def cmd_done(config: dict, args) -> int:
             guard(config, source)
     message = done_message(args.message)
     boards, problems = check_all(config)
-    for w in handover_warnings(config, boards):
+    for w in board_warnings(config, boards):
         print(f"warning: {w}")
     if problems:
         print(f"{len(problems)} problem(s), nothing committed:", file=sys.stderr)
@@ -1244,6 +1445,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_check)
     p = sub.add_parser("show", help="one task: state, header, open questions, last log lines, next states")
     p.add_argument("id")
+    p.add_argument("questions", nargs="*", metavar="Q<n>",
+                   help="print these questions in full instead, from the task file or its folded history")
     p.add_argument("--log-lines", type=int, default=5)
     p.add_argument("--full", action="store_true", help="also print the whole file")
     p.set_defaults(func=cmd_show)
@@ -1292,6 +1495,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("text")
     by(p)
     p.set_defaults(func=cmd_log)
+
+    p = sub.add_parser("fold", help="move a task's answered questions and older Log lines into its history file "
+                                    "(AI/Tasks/History/<id>.md), word for word; refused in 03-Implementation and "
+                                    "04-CodeReview")
+    p.add_argument("id", nargs="?")
+    p.add_argument("--all", action="store_true", help="every task the check names as carrying too much closed "
+                                                      "history (fold.warn_chars)")
+    p.add_argument("--keep-log", type=int, metavar="N", help="the Log lines that stay in the task file "
+                                                             "(default: fold.keep_log, 20)")
+    by(p)
+    p.set_defaults(func=cmd_fold)
 
     p = sub.add_parser("ask", help="add an open question (next Q number); for the user sets waiting_on user "
                                    "(refused in 03-Implementation and 04-CodeReview: move ... userreview --ask)")
