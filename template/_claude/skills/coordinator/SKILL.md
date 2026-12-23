@@ -62,8 +62,8 @@ its ground rules apply to you too (no task questions repeated in chat, questions
    do not stop the other board: rerun with `tb watch --for <dev> --port {{port_alt}}` (and keep that port at every
    restart). It runs in the dev's own checkout. Only one watcher at a time; no polling loops or monitors instead
    of it. A board started by hand with `tb serve` never ends by itself; the watcher either refuses it (busy-port
-   message) or uses it as it is. Either way the dev stops such a stray board of their own checkout once by pid,
-   never by image name.
+   message) or uses it as it is. Either way such a stray board of their own checkout is the dev's to stop; you
+   never stop a program that holds a port, and never anything by image name or by a port or name lookup.
 2. **New tasks:** `task-new` skill, with `--owner <dev>` on `tb new`.
 3. **Refinement** of {{#if strict}}the dev's tasks{{else}}any task (usually the dev's){{/if}}: `task-refine` skill, with these differences:
    - Questions for the dev: `tb ask <id> --for user "@<dev>: <question> (a) ... (recommended) (b) ..."`.

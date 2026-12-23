@@ -307,16 +307,79 @@ def _rgb_to_hex(rgb: tuple) -> str:
     return "#" + "".join(f"{max(0, min(255, round(c * 255))):02x}" for c in rgb)
 
 
-def _luminance(color: str) -> float:
-    """Relative luminance (0 dark .. 1 light), to pick readable text on a coloured button."""
-    r, g, b = _hex_to_rgb(color)
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-
 def shade(color: str, lightness_delta: float) -> str:
     """The colour with its HLS lightness moved by `lightness_delta` (-1..1), clamped."""
     h, l, s = colorsys.rgb_to_hls(*_hex_to_rgb(color))
     return _rgb_to_hex(colorsys.hls_to_rgb(h, max(0.0, min(1.0, l + lightness_delta)), s))
+
+
+# The board's derived colours stay readable: text needs this contrast (WCAG 2, level AA for normal text).
+MIN_CONTRAST = 4.5
+CONTRAST_STEP = 0.01  # how far one step moves a colour's lightness
+# The surfaces text stands on, as `web/static/base.css` sets them: --tb-bg (also --tb-art-base), --tb-surface and
+# --tb-surface-raised of each theme. A build test compares them with the stylesheet.
+SURFACES = {"dark": ("#14151b", "#1d1f27", "#262935"), "light": ("#f4f4f7", "#ffffff", "#efeff4")}
+ON_PRIMARY = ("#ffffff", "#1a1a1a")  # the two texts a primary button can carry
+
+
+def contrast(first: str, second: str) -> float:
+    """The WCAG contrast ratio of two colours (1 none .. 21 black on white)."""
+    def luminance(color: str) -> float:
+        linear = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in _hex_to_rgb(color)]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    light, dark = sorted((luminance(first), luminance(second)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
+def readable(color: str, delta: float, step: float, others: tuple) -> float:
+    """The lightness delta, from `delta` on in steps of `step`, at which `color` has MIN_CONTRAST with all `others`.
+
+    `step` points away from the others (positive: lighter), so the search ends at white or black at the latest. A
+    colour that is readable at `delta` keeps it: nothing moves that does not have to.
+    """
+    for _ in range(int(1 / abs(step)) + 2):
+        if min(contrast(shade(color, delta), other) for other in others) >= MIN_CONTRAST:
+            break
+        delta += step
+    return delta
+
+
+def button_delta(primary: str, delta: float) -> tuple:
+    """(lightness delta, text) of a primary button: `primary` at `delta`, moved on until a text is readable on it.
+
+    The text is the more readable of the two (when one is readable, the other never is); with neither readable
+    (a mid-tone) the background moves away from the better one.
+    """
+    start = shade(primary, delta)
+    text = max(ON_PRIMARY, key=lambda candidate: contrast(start, candidate))
+    step = -CONTRAST_STEP if text == ON_PRIMARY[0] else CONTRAST_STEP
+    return readable(primary, delta, step, (text,)), text
+
+
+def board_colors(primary: str, accent: str) -> dict:
+    """The colour variables of the board's stylesheet, from the two colours of the answers.
+
+    The dark theme starts from the given colours (hover and link lighter), the light theme from darker ones. Text
+    in a derived colour then gets MIN_CONTRAST: the link and the accent on every surface of their theme, the
+    button's text on the primary, and the page colour (the button's text while hovered) on the hover colour.
+    Every colour is the given one at some lightness, so a colour that needs no move is exactly what it was.
+    """
+    dark, light = SURFACES["dark"], SURFACES["light"]
+    button, on_button = button_delta(primary, 0.0)
+    button_light, on_button_light = button_delta(primary, -0.08)
+    return {
+        "color_primary": shade(primary, button),
+        "color_primary_hover": shade(primary, readable(primary, button + 0.10, CONTRAST_STEP, dark[:1])),
+        "color_on_primary": on_button,
+        "color_link": shade(primary, readable(primary, 0.12, CONTRAST_STEP, dark)),
+        "color_accent": shade(accent, readable(accent, 0.0, CONTRAST_STEP, dark)),
+        "color_primary_light": shade(primary, button_light),
+        "color_primary_hover_light": shade(primary, readable(primary, button_light - 0.08, -CONTRAST_STEP, light[:1])),
+        "color_on_primary_light": on_button_light,
+        "color_link_light": shade(primary, readable(primary, -0.14, -CONTRAST_STEP, light)),
+        "color_accent_light": shade(accent, readable(accent, -0.15, -CONTRAST_STEP, light)),
+        "color_primary_rgb": ", ".join(str(round(c * 255)) for c in _hex_to_rgb(shade(primary, button))),
+    }
 
 
 def _no_review_rules(types: list) -> str:
@@ -389,18 +452,7 @@ def context(answers: dict) -> dict:
         "python": a["python"],
         "confidential": a["confidential"],
         "main": main,
-        # colours (dark theme gets the given colours; hover/link are lighter, the light theme darker)
-        "color_primary": primary,
-        "color_primary_hover": shade(primary, 0.10),
-        "color_link": shade(primary, 0.12),
-        "color_accent": accent,
-        "color_primary_light": shade(primary, -0.08),
-        "color_primary_hover_light": shade(primary, -0.16),
-        "color_link_light": shade(primary, -0.14),
-        "color_accent_light": shade(accent, -0.15),
-        "color_primary_rgb": ", ".join(str(round(c * 255)) for c in _hex_to_rgb(primary)),
-        "color_on_primary": "#ffffff" if _luminance(primary) < 0.45 else "#1a1a1a",
-        "color_on_primary_light": "#ffffff" if _luminance(shade(primary, -0.08)) < 0.45 else "#1a1a1a",
+        **board_colors(primary, accent),
     }
 
     # Version-control vocabulary. Prose that differs by more than a word uses {{#if git}} blocks instead.

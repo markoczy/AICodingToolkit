@@ -382,9 +382,10 @@ full `svn update` equalize it, see `.claude/svn/README.md`). The rules:
   write lock and the client's own lock make a cycle `busy`, and it is retried at the next interval; `tb watch`
   prints a note when it finds such a board. `tb watch --once` and `tb board` never update. `tb serve` starts its
   update thread only when its port is free. When the port is taken (another board, e.g. a coordinator's and a
-  supervisor's on one machine, or another program) `tb serve` exits 1 with a message naming the port, how to find
-  the pid holding it (`netstat -ano | findstr :5070` on Windows, `lsof -i :5070` elsewhere) and the options
-  (`--port N`, or `port` in board.json); `tb watch` shows it as `BOARD FAILED: ...` (exit 2). `tb watch` also
+  supervisor's on one machine, or another program) `tb serve` exits 1 with a message naming the port, the options
+  (`--port N`, or `port` in board.json) and how to see which program listens there
+  (`netstat -ano | findstr LISTENING | findstr :5070` on Windows, `lsof -iTCP:5070 -sTCP:LISTEN` elsewhere): an
+  agent never stops what holds the port, the user does; `tb watch` shows it as `BOARD FAILED: ...` (exit 2). `tb watch` also
   refuses a board on its port that is not this checkout's (see Lifecycle). There is deliberately no automatic
   fallback port: two boards on one checkout would race on the same files.
 - **The write lock.** Within the board process a web write waits at most 5 s for a running update and then
@@ -465,8 +466,9 @@ full `svn update` equalize it, see `.claude/svn/README.md`). The rules:
 - **exit 4** with `SESSION GONE: <image> (pid N) ended; the watcher stops` when the session that started it is
   gone (see Lifecycle). Nobody normally reads it; a live session that sees it restarts the watcher.
 - **exit 2** when the board can't be started, or with `BOARD FAILED: port 5070 is held by another task board
-  (another checkout or project, or an older board version) or another program: stop it (its pid: ...) or use
-  --port N` when the port answers but not with this checkout's board; **130** on Ctrl+C.
+  (another checkout or project, or an older board version) or another program: use --port N. An agent never
+  stops what holds the port; the user does (to see which program it is: ...)` when the port answers but not with
+  this checkout's board; **130** on Ctrl+C.
 
 The first update runs at start, before the base is taken: input that arrived while no watcher ran is already in
 the files (session start and `tb watch --once` show it). While nothing arrives the watcher prints nothing and

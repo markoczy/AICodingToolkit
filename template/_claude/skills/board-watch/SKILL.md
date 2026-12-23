@@ -145,9 +145,10 @@ commits"). Your `tb watch` (without `--for`) is unchanged.
 ## If it fails
 
 - `BOARD FAILED: port {{port}} is held by another task board ...`: the port answers, but not with this checkout's
-  board (another checkout's or project's board, or another program). Never stop it by image name: find its pid
-  (Windows: `netstat -ano | findstr :{{port}}`; Linux/macOS: `lsof -i :{{port}}`), check with the user whose it is, and
-  stop only that pid when it is a stray board of this checkout; otherwise restart the watcher with `--port N`.
+  board (another checkout's or project's board, or another program). Never stop what holds the port: restart
+  your own watcher with `--port N`, or tell the user which program holds the port and let the user stop it. To
+  name it, list the listener only (Windows: `netstat -ano | findstr LISTENING | findstr :{{port}}`; Linux/macOS:
+  `lsof -iTCP:{{port}} -sTCP:LISTEN`).
 - `BOARD FAILED` otherwise: read `.claude/board/log/server.log` (port taken, Flask missing:
   `pip install -r .claude/board/requirements.txt`). Fix, restart.
 - The board refuses writes when the checkout is not {{on_main}}: run it from {{checkout_phrase}}{{#if git}} (the

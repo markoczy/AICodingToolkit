@@ -517,7 +517,8 @@ class TestIdentity:
         assert watch.watch(config, update=False) == 2
         err = capsys.readouterr().err
         assert f"BOARD FAILED: port {config['port']} is held by another task board" in err
-        assert "--port N" in err and ("netstat -ano" in err if os.name == "nt" else "lsof" in err)
+        assert "--port N" in err and "An agent never stops what holds the port" in err
+        assert ("findstr LISTENING" if os.name == "nt" else "-sTCP:LISTEN") in err
 
     def test_start_board_reports_a_foreign_board(self, tmp_path, monkeypatch):
         config = make_config(tmp_path)

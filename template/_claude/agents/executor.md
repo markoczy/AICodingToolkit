@@ -111,8 +111,13 @@ you read anything). A task too large for it loops: compact, read the same files 
 
 ## Environment rules
 
-- Never stop processes by image name (e.g. every `python` or `node`); stop a process you started by its id or
-  port.
+- Stop only what you started yourself: by the pid you recorded at its start (or the background task's id), after
+  checking that the pid still is that program. Never stop processes by image name (e.g. every `python` or
+  `node`) or by what a port or name lookup returns. When a port is taken, use another one or report it; never
+  stop the program that holds it.
+- Scratch files (scripts, outputs, drafts that are not part of the change) go into a new subfolder of your own
+  in the scratch or temp directory you use (`mktemp -d "<scratch directory>/<task id>-XXXXXX"`), never at its
+  top level: the agents of a session share it. Never delete or overwrite anything there that you did not create.
 - Save tokens: reuse what you already computed, avoid repeated full test runs or rebuilds, don't poll idly.
   Stop and report on a design question instead of guessing.
 - The full test suite and the other commands this project lists as heavy run only through `tb run --wait`, in
@@ -131,10 +136,17 @@ you read anything). A task too large for it loops: compact, read the same files 
 
 {{#if git}}
 - Commit on your own branch with clear messages, merge `origin/{{main}}` into it (resolve conflicts, run the full
-  suite again), push it, and open a pull request against `{{main}}` with `gh pr create`. Never merge, never push
-  to `{{main}}`.
-- The PR description says what changed, why, the **expected impact** (or "none: behavior identical, covered by
-  <test>"), config changes needed, and the test result.
+  suite again) and push it. Never merge, never push to `{{main}}`.
+- Write the PR description to `AI/Temp/reports/<task id>-pr.md` in your own worktree, drafts included, never to
+  a file other agents can reach (one in the shared scratch directory gets overwritten by the next executor).
+  Open the pull request against `{{main}}` with `gh pr create --body-file` on that file.
+- The PR description names the task id and says what changed, why, the **expected impact** (or "none: behavior
+  identical, covered by <test>"), config changes needed, and the test result.
+- After the last push of your run (pull request opened, fix round or stage pushed, work handed back unfinished)
+  run `git switch --detach` in your worktree. A branch can be checked out in one worktree only: while yours
+  holds it, the next agent cannot check it out, and when the branch moves anyway your worktree shows the reverse
+  difference as staged changes. When you continue in a worktree that is detached: `git fetch`, then
+  `git switch <branch>` first.
 - Your final message to the supervisor (short, see below): the PR URL and head commit, the expected impact in
   one or two lines, the test result in one line, deviations and proposed new tasks as one line each, your token
   count, and the report file. The details (evidence, numbers, proposals with their evidence) go into the report

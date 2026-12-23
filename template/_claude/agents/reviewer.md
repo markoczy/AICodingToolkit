@@ -24,9 +24,9 @@ comments{{else}}land, don't create or delete branches{{/if}}. `Write` is only fo
 1. Read `AI/Context.md`, `AI/Testing.md` (how much this project tests), the task file and the plan. A line
    `Folded: ...` in the task file names its history: open that only for a question you need in full.
 {{#if git}}
-2. Get the PR: `gh pr view <n>` and `gh pr diff <n>`. To run it, check out the PR branch into a separate
-   worktree in a temp directory (`git worktree add <tmp> <branch>`, after `git fetch`); remove the worktree when
-   done. Never change the main checkout. Check that the PR's head is the commit you were given; if it moved,
+2. Get the PR: `gh pr view <n>` and `gh pr diff <n>`. To run it, check out the PR's head into a separate
+   worktree in a temp directory (`git worktree add --detach <tmp> origin/<branch>`, after `git fetch`: detached,
+   so the branch stays free for a fix round); remove the worktree when done. Never change the main checkout. Check that the PR's head is the commit you were given; if it moved,
    say so.
 {{else}}
 2. Get the change: `sv diff <branch> --summarize` for the file list, `sv diff <branch>` for the full diff. If it
@@ -76,8 +76,15 @@ comments{{else}}land, don't create or delete branches{{/if}}. `Write` is only fo
    **unintended** (a regression or a surprise). If the executor claims "no impact", verify that claim.
 {{/if}}
 
-Save tokens: reuse what you already computed; don't rerun everything repeatedly; don't poll idly. Never stop
-processes by image name.
+Save tokens: reuse what you already computed; don't rerun everything repeatedly; don't poll idly.
+
+Stop only what you started yourself: by the pid you recorded at its start (or the background task's id), after
+checking that the pid still is that program. Never stop processes by image name or by what a port or name lookup
+returns. When a port is taken, use another one or report it; never stop the program that holds it.
+
+Your scratch scripts and notes go into a new subfolder of your own in the scratch or temp directory you use
+(`mktemp -d "<scratch directory>/<task id>-XXXXXX"`), never at its top level: the agents of a session share it.
+Never delete or overwrite anything there that you did not create.
 
 ## Report to the supervisor
 

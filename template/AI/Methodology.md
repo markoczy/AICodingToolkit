@@ -481,14 +481,20 @@ those wake the session and cost tokens while idle. Details: `.claude/board/READM
   writers never share a branch or a worktree.{{#if review}} The reviewer checks the PR out into its own temporary worktree
   and removes it when done.{{/if}}
 - **Handing {{#if review}}in for review{{else}}back{{/if}}:** the executor merges `origin/{{main}}` into its branch (resolves conflicts, runs the
-  full suite), pushes and opens the PR with `gh pr create`. The PR number goes into the task:
+  full suite), pushes, writes the PR text to `AI/Temp/reports/<task id>-pr.md` in its own worktree (one file per
+  task: a file that agents share gets overwritten; the text names the task id) and opens the PR with
+  `gh pr create --body-file` on it. The PR number goes into the task:
   {{#if review}}`tb move <id> codereview --pr <n>`{{else}}`--pr <n>` on the landing move (or on the move to 05){{/if}}.
 - **Merging:** {{#if review}}after the reviewer's `approve`, the supervisor checks that the reviewed head is still the PR's
   head, then{{else}}when the executor handed the PR back finished ("Review and landing"), the supervisor runs{{/if}} `gh pr merge <n> --merge --delete-branch`, and `git fetch -q origin && git merge --ff-only @{u}` in
   the main checkout (not `git pull`: no race with the watcher's fetch on FETCH_HEAD).
+- **Releasing the branch:** a branch can be checked out in one worktree only. After the last push of its run an
+  executor detaches its worktree (`git switch --detach`), so the next agent can check the branch out and a
+  branch that moves does not show up there as staged changes.{{#if review}} The reviewer's worktree is detached from the start.{{/if}}
 - **Cleaning up:** after a merge, remove an agent's worktree without asking when its branch is merged into
-  `{{main}}` and the tree is clean (`git worktree remove <path>`); ask the user before `--force` or when the
-  branch is unmerged. Check `git worktree list` at session start.
+  `{{main}}`, or its detached HEAD is a commit contained in `{{main}}`, and the tree is clean
+  (`git worktree remove <path>`); ask the user before `--force` or when the work is unmerged. Check
+  `git worktree list` at session start.
 {{else}}
 ## SVN: branches, working copies, review, landing
 
@@ -561,8 +567,14 @@ start approval).
   once as the machine carries, whichever agent or project starts them, the others queue, and each run is
   recorded with its revision (`AI/Testing.md`, "Heavy commands take a slot"). `tb slots` shows who holds a slot
   and who waits. This limits what the agents run; how many agents work at once is a separate decision, for cost.
-- **Agents never kill processes by image name** (e.g. all `python` or `node` processes): stop a process by its
-  id or port.
+- **Agents stop only what they started.** An agent stops a process by the pid it recorded when it started it
+  (or by its background task's id), after checking that the pid still is that program. Never by image name
+  (e.g. all `python` or `node` processes) and never by what a port or name lookup returns: a lookup with an
+  empty or wrong value matches the user's own programs. When a port is taken, the agent uses another one or
+  tells the user; it never stops the program that holds it. The supervisor follows the same rule.
+- **Each agent has its own scratch folder.** The agents of one session share its scratch directory. An agent
+  puts its scratch files into a new subfolder of its own there (`mktemp -d "<scratch directory>/<task id>-XXXXXX"`),
+  never at the top level, and never deletes or overwrites anything there that it did not create.
 - **Short final messages, details in report files.** An agent's final message lands in the supervisor's
   context in full, so it is short (about 15 lines: verdict or result, findings and proposals one line each,
   tokens, the report file). The details (evidence, numbers, commands, long proposals) go into a report file in

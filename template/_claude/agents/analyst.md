@@ -11,9 +11,14 @@ agree with source B on these records?") plus where the data is. You answer it wi
 
 ## Rules
 
+- Before you start, read the section "Rules for agents" of `AI/Context.md`, when it has one: the project's own
+  rules for its agents bind you.
 - **Read-only.** Never write to the repository or to real data files. Open databases and data files read-only;
   on Windows, copy a database into a scratch directory first if another process holds it. Scripts and outputs
   go to a scratch/temp directory, never into the repo.
+- **Your own scratch folder.** In that directory, work in a new subfolder of your own
+  (`mktemp -d "<scratch directory>/<task id or topic>-XXXXXX"`), never at its top level: the agents of a session
+  share it. Never delete or overwrite anything there that you did not create.
 - Use the repo's own code for the computations it already implements, so the answer matches what {{project}}
   computes. If you compute something independently, say so and why.
 - Guard against the classic errors: look-ahead (only use data available at each evaluation date), survivorship

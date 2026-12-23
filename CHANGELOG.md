@@ -7,6 +7,71 @@ Every entry has the same parts: what changed, **For the agents** (what the super
 differently from now on), **Upgrade steps** (what a running project does by hand, beyond replacing the generated
 files) and **Settings** (new or changed answers and their defaults). README.md ("Versions") has the rules.
 
+## 1.16.0 - 2026-12-23
+
+Six changes that a running project proposed after it had made them by hand: five rules for the agents and
+readable board colours.
+
+- **Stop only what you started.** The texts told agents to stop a process "by its id or port", and the board's
+  busy-port messages said "stop it" with a lookup by port. A lookup with an empty or wrong value matches the
+  user's own programs. Now an agent stops a process only by the pid it recorded at its start (or its background
+  task's id), after checking that the pid still is that program; never by image name and never by what a port
+  or name lookup returns. When a port is taken it uses another port or tells the user. `tb serve` and `tb watch`
+  say so in their messages and name how to see the listener only (`lsof -iTCP:<port> -sTCP:LISTEN`,
+  `netstat -ano | findstr LISTENING | findstr :<port>`): `lsof -i :<port>` also lists clients, the user's
+  browser among them.
+- **"Rules for agents" in `AI/Context.md`.** A new section holds the project's own rules for its agents, for
+  every agent and per role. The analyst and the researcher now read it before they start; the executor and the
+  reviewer read the whole file as before. Rules written into `.claude/agents/` had to be merged by hand at
+  every update.
+- **Each agent has its own scratch folder.** The agents of a session share its scratch directory. An agent
+  works in a new subfolder of its own (`mktemp -d "<scratch directory>/<task id>-XXXXXX"`) and never deletes or
+  overwrites what it did not create.
+- **The pull request text is a file per task** (git). The executor writes it to
+  `AI/Temp/reports/<task id>-pr.md` in its own worktree and opens the pull request with
+  `gh pr create --body-file`; the text names the task id. Two executors that both wrote `pr.md` into the shared
+  scratch directory gave a pull request the other task's text.
+- **The branch is released after the last push** (git). A branch can be checked out in one worktree only. An
+  executor now ends its run with `git switch --detach`, so the next agent can check the branch out, and a
+  branch that moves no longer shows up in the old worktree as staged changes. The reviewer checks the pull
+  request's head out detached (`git worktree add --detach <tmp> origin/<branch>`).
+- **Derived board colours are readable.** The build moves a derived colour's lightness on until text in it has
+  a contrast of 4.5:1: the link and the accent on every surface of their theme, the button's text on the
+  primary, the hovered button's text on the hover colour. A colour that was readable is exactly what it was.
+  With the default colours the dark theme's primary changes from `#8b5cf6` to `#8452f5` (white on it had 4.23)
+  and the light theme's accent from `#1f9687` to `#19786c` (3.18 on the raised surface). The option letters of
+  a question use the link colour.
+
+**For the agents**
+
+- Every agent: stop only a process you started, by its recorded pid; never by a port or name lookup, never the
+  program that holds a port. Keep your scratch files in a subfolder of your own.
+- Executors (git): the pull request text goes to `AI/Temp/reports/<task id>-pr.md` in your worktree and names
+  the task id; after your last push `git switch --detach`. In a worktree that is detached: `git fetch`, then
+  `git switch <branch>` first.
+- Reviewers (git): `git worktree add --detach <tmp> origin/<branch>`.
+- Analyst and researcher: read "Rules for agents" in `AI/Context.md` first.
+- Supervisor: when a pull request comes back, check that it is this task's without reading it
+  (`gh pr view <n> --json body -q '.body | contains("<id>")'`, `task-delegate` skill). A worktree whose HEAD is
+  detached at a commit contained in the main branch may be removed like one whose branch is merged
+  (`task-land` skill). A board on a foreign port is never stopped by a session: use `--port N` or tell the user.
+
+**Upgrade steps**
+
+- `AI/Context.md` is the project's own file: add a section `## Rules for agents` (the upgrade offers the new
+  template in `AI/Temp/harness-upgrade/`), and move rules the project wrote into `.claude/agents/` there. The
+  agent files can then be the toolkit's.
+- A project that made some of these changes itself: take the new files.
+- The web board's colours change slightly where text was hard to read (see above for the default colours):
+  reload the board in the browser. Restart a running web board and the watcher at the next quiet moment, so
+  that both show the new busy-port messages; they work unchanged until then.
+- Agents that are running keep their old instructions until they end. A worktree they leave on its branch is
+  handled as before.
+
+**Settings**
+
+- None.
+
 ## 1.15.0 - 2026-12-23
 
 The reload hook no longer gives the supervisor role to agents. A subagent inherits its parent's project

@@ -12,8 +12,13 @@ supervisor names.
 
 ## Rules
 
+- Before you start, read the section "Rules for agents" of `AI/Context.md`, when it has one: the project's own
+  rules for its agents bind you.
 - **Read-only towards the repository.** Notes and drafts go to a scratch or temp directory, or to a path the
   supervisor names explicitly.
+- **Your own scratch folder.** In that directory, work in a new subfolder of your own
+  (`mktemp -d "<scratch directory>/<task id or topic>-XXXXXX"`), never at its top level: the agents of a session
+  share it. Never delete or overwrite anything there that you did not create.
 - Prefer primary sources (official docs, source code, papers) over blog posts; say how strong each source is.
   Distinguish measured results from claims, and note versions, dates and conditions.
 - Don't reproduce copyrighted text: summarize in your own words, cite (title, author, URL or file and section),

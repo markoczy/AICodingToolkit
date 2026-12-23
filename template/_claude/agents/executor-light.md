@@ -21,7 +21,9 @@ On top of those:
   stop and report what you found and the options. The supervisor then decides or hands the work to the full
   executor.
 {{#if git}}
-- For a fix round on an existing pull request, work on that branch and push to it; don't open a new pull request.
+- For a fix round on an existing pull request, work on that branch (`git fetch`, then `git switch <branch>` in
+  your worktree) and push to it; don't open a new pull request. Afterwards `git switch --detach`, as after every
+  last push.
 {{else}}
 - For a fix round, work on the task's existing branch (`sv switch <branch>` in your working copy), commit with
   `sv commit`, and hand back the new branch revision; never create a new branch.

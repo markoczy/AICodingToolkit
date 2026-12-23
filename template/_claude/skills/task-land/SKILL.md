@@ -39,8 +39,9 @@ and seen) and leaves no question, deviation or known problem open.
 {{/if}}
 3. `git fetch -q origin && git merge --ff-only @{u}` in the main checkout (not `git pull`: no race with the
    watcher's fetch on FETCH_HEAD). Remove an agent's worktree without asking when its branch is merged into
-   `{{main}}` and the tree is clean (`git worktree remove <path>`); ask the user before `--force` or when the
-   branch is unmerged.
+   `{{main}}`, or its detached HEAD is a commit contained in `{{main}}`
+   (`git -C <path> merge-base --is-ancestor HEAD {{main}}`), and the tree is clean (`git worktree remove <path>`);
+   ask the user before `--force` or when the work is unmerged.
 4. Nothing to deploy{{#if deploy_none}} (always, in this project){{/if}} -> `tb move <id> done {{#if not review}}--pr <n> {{/if}}--reason "merged PR #<n> into {{main}}{{approved_suffix}}"
    --tokens "..."`.{{#if has_deploy}} Otherwise -> `tb move <id> deploy {{#if not review}}--pr <n> {{/if}}--reason "merged PR #<n> into {{main}}{{approved_suffix}}"`.{{/if}}
 5. Update the handover, commit and push the task file.

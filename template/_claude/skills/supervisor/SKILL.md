@@ -202,8 +202,10 @@ When nothing is actionable: tell the user in one line what is waiting on whom, a
 {{/if}}
 - At 07-Done log the agents' tokens (`--tokens`); note them in the task log as they arrive on long tasks.
 - Agents' proposed tasks are recorded (`tb new`), not silently done and not silently dropped.
-- Never stop processes by image name; never put confidential material into {{tracked}} files or agent-visible
-  text; never give credentials or passwords to an agent.
+- Stop only a process you started yourself, by its recorded pid; never by image name or by a port or name
+  lookup, and never the program that holds a port (`AI/Methodology.md`, "Delegation").
+- Never put confidential material into {{tracked}} files or agent-visible text; never give credentials or
+  passwords to an agent.
 - Repeated kind of work without a fitting agent or tool? Propose a new agent type or tool to the user.
 
 ## Context size

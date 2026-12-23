@@ -1613,6 +1613,7 @@ class TestServe:
         err = capsys.readouterr().err
         assert f"Cannot start the server on 127.0.0.1:{port}: address in use" in err
         assert "is not free" not in err
+        assert_port_advice(err, port)
 
     def test_occupied_port_returns_one_before_running(self, root, tmp_path, monkeypatch, capsys):
         with socket.socket() as held:
@@ -1622,7 +1623,17 @@ class TestServe:
             path.write_text(json.dumps(config_dict(root, port=port)), encoding="utf-8")
             monkeypatch.setattr(cli, "run_board", lambda *a: pytest.fail("run_board must not be reached"))
             assert cli.main(["--config", str(path), "serve", "--no-update"]) == 1
-        assert f"127.0.0.1:{port} is not free" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert f"127.0.0.1:{port} is not free" in err
+        assert_port_advice(err, port)
+
+
+def assert_port_advice(err, port):
+    """Another port is offered; the program that holds this one is only named (its listener), never stopped."""
+    assert "--port N" in err and "An agent never stops what holds the port; the user does" in err
+    assert "Stop " not in err and "stop it" not in err
+    listener = f"findstr LISTENING | findstr :{port}" if os.name == "nt" else f"lsof -iTCP:{port} -sTCP:LISTEN"
+    assert listener in err
 
 PLAN = """# A plan
 

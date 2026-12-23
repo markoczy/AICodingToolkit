@@ -95,6 +95,167 @@ class TestAnswers:
         assert build.shade("#ffffff", 0.5) == "#ffffff"
 
 
+BASE_CSS = build.TEMPLATE_DIR / "_claude" / "board" / "taskboard" / "web" / "static" / "base.css"
+
+
+def text_pairs(colors: dict) -> dict:
+    """The contrast of every text the board shows in a derived colour, worst surface of its theme."""
+    def worst(color, theme):
+        return min(build.contrast(color, surface) for surface in build.SURFACES[theme])
+    return {
+        "button": build.contrast(colors["color_on_primary"], colors["color_primary"]),
+        "hovered button": build.contrast(build.SURFACES["dark"][0], colors["color_primary_hover"]),
+        "link": worst(colors["color_link"], "dark"),
+        "accent": worst(colors["color_accent"], "dark"),
+        "button, light": build.contrast(colors["color_on_primary_light"], colors["color_primary_light"]),
+        "hovered button, light": build.contrast(build.SURFACES["light"][0], colors["color_primary_hover_light"]),
+        "link, light": worst(colors["color_link_light"], "light"),
+        "accent, light": worst(colors["color_accent_light"], "light"),
+    }
+
+
+class TestBoardColors:
+    def test_contrast_is_the_wcag_ratio(self):
+        assert build.contrast("#000000", "#ffffff") == pytest.approx(21.0)
+        assert build.contrast("#ffffff", "#000000") == pytest.approx(21.0)
+        assert build.contrast("#777777", "#777777") == pytest.approx(1.0)
+        assert build.contrast("#ffffff", "#8b5cf6") == pytest.approx(4.23, abs=0.005)
+        assert build.contrast("#1f9687", "#efeff4") == pytest.approx(3.18, abs=0.005)
+
+    def test_the_surfaces_are_those_of_the_stylesheet(self):
+        css = BASE_CSS.read_text(encoding="utf-8")
+        dark, light = css.split(':root[data-theme="light"] {', 1)
+        for theme, block in (("dark", dark), ("light", light)):
+            found = [re.search(rf"--tb-{name}: (#[0-9a-f]{{6}});", block).group(1)
+                     for name in ("bg", "surface", "surface-raised")]
+            assert tuple(found) == build.SURFACES[theme]
+            assert re.search(r"--tb-art-base: (#[0-9a-f]{6});", block).group(1) == build.SURFACES[theme][0]
+        # The hovered button's text is the page colour, and no text is set in the primary itself.
+        assert re.search(r"\.tb-btn:hover \{[^}]*color: var\(--tb-bg\);", css)
+        for sheet in BASE_CSS.parent.glob("*.css"):
+            assert not re.search(r"(?<![-\w])color: var\(--tb-primary", sheet.read_text(encoding="utf-8")), sheet.name
+
+    @pytest.mark.parametrize("primary, accent", [
+        ("#8b5cf6", "#2dd4bf"), ("#7c3aed", "#2dd4bf"), ("#2563eb", "#f59e0b"), ("#dc2626", "#16a34a"),
+        ("#000000", "#ffffff"), ("#ffffff", "#000000"), ("#fde047", "#111827"), ("#0f172a", "#f8fafc"),
+        ("#808080", "#808080"), ("#7f7f00", "#ff00ff"), ("#00ffff", "#0000ff")])
+    def test_every_text_is_readable(self, primary, accent):
+        colors = build.board_colors(primary, accent)
+        low = {name: round(value, 2) for name, value in text_pairs(colors).items() if value < build.MIN_CONTRAST}
+        assert not low
+        assert all(re.fullmatch(r"#[0-9a-f]{6}", value)
+                   for name, value in colors.items() if name != "color_primary_rgb")
+        assert colors["color_on_primary"] in build.ON_PRIMARY and colors["color_on_primary_light"] in build.ON_PRIMARY
+
+    def test_a_colour_that_is_readable_does_not_move(self):
+        # The values of the fixed steps: the given colours in the dark theme, hover and link lighter, light darker.
+        colors = build.board_colors("#3b82f6", "#14b8a6")
+        assert colors["color_primary"] == "#3b82f6" and colors["color_accent"] == "#14b8a6"
+        assert colors["color_primary_hover"] == build.shade("#3b82f6", 0.10)
+        assert colors["color_link"] == build.shade("#3b82f6", 0.12)
+        assert colors["color_primary_light"] == build.shade("#3b82f6", -0.08)
+        assert colors["color_primary_hover_light"] == build.shade("#3b82f6", -0.16)
+        assert colors["color_link_light"] == build.shade("#3b82f6", -0.14)
+        assert colors["color_accent_light"] == build.shade("#14b8a6", -0.15)
+        assert (colors["color_on_primary"], colors["color_on_primary_light"]) == ("#1a1a1a", "#ffffff")
+        assert colors["color_primary_rgb"] == "59, 130, 246"
+
+    def test_the_default_colours_move_only_where_they_were_unreadable(self):
+        colors = build.board_colors("#8b5cf6", "#2dd4bf")
+        assert colors["color_link"] == build.shade("#8b5cf6", 0.12) and colors["color_accent"] == "#2dd4bf"
+        assert colors["color_primary_light"] == build.shade("#8b5cf6", -0.08)
+        assert colors["color_link_light"] == build.shade("#8b5cf6", -0.14)
+        # White on the primary had 4.23 and the light theme's accent 3.18 on its raised surface: both moved a little.
+        assert colors["color_primary"] == "#8452f5" and colors["color_on_primary"] == "#ffffff"
+        assert colors["color_accent_light"] == "#19786c"
+        # What hangs on the primary follows it: the hover colour keeps its distance, the rgb value is the new one.
+        assert colors["color_primary"] == build.shade("#8b5cf6", -0.02)
+        assert colors["color_primary_hover"] == build.shade("#8b5cf6", 0.08) != build.shade("#8b5cf6", 0.10)
+        assert colors["color_primary_rgb"] == "132, 82, 245"
+
+    @pytest.mark.parametrize("primary, text, lighter", [
+        ("#8b5cf6", "#ffffff", False), ("#617f61", "#ffffff", False),   # white is the better text: darker
+        ("#808080", "#1a1a1a", True), ("#688668", "#1a1a1a", True)])    # the dark text is: lighter
+    def test_a_mid_tone_moves_away_from_the_better_text(self, primary, text, lighter):
+        assert max(build.contrast(primary, candidate) for candidate in build.ON_PRIMARY) < build.MIN_CONTRAST
+        colors = build.board_colors(primary, "#2dd4bf")
+        assert colors["color_on_primary"] == text and colors["color_primary"] != primary
+        assert (build.contrast(colors["color_primary"], "#000000") > build.contrast(primary, "#000000")) == lighter
+        # Not further than needed: one step back is not readable.
+        back = build.shade(colors["color_primary"], -build.CONTRAST_STEP if lighter else build.CONTRAST_STEP)
+        assert build.contrast(back, text) < build.MIN_CONTRAST
+
+    def test_the_text_on_a_button_is_the_readable_one(self):
+        # On the light theme's shade of this grey only the white text is readable; on the grey itself only the dark.
+        colors = build.board_colors("#8a8a8a", "#2dd4bf")
+        assert colors["color_primary_light"] == build.shade("#8a8a8a", -0.08)
+        assert (colors["color_on_primary"], colors["color_on_primary_light"]) == ("#1a1a1a", "#ffffff")
+        assert colors["color_primary"] == "#8a8a8a"
+        # One text readable means the other is not: at the point where both are equal they have about 4.2.
+        for value in range(0, 256, 5):
+            grey = f"#{value:02x}{value:02x}{value:02x}"
+            assert min(build.contrast(grey, text) for text in build.ON_PRIMARY) < build.MIN_CONTRAST
+
+    def test_the_build_writes_them_into_the_stylesheet(self, tmp_path):
+        answers = build.example_answers("git")
+        build.build(answers, tmp_path / "out")
+        static = tmp_path / "out" / ".claude" / "board" / "taskboard" / "web" / "static"
+        css = (static / "base.css").read_text(encoding="utf-8")
+        colors = build.board_colors(answers["color_primary"], answers["color_accent"])
+        dark, light = css.split(':root[data-theme="light"] {', 1)
+        assert f"--tb-primary: {colors['color_primary']};" in dark and f"--tb-link: {colors['color_link']};" in dark
+        assert f"--tb-accent: {colors['color_accent_light']};" in light
+        assert f"--tb-on-primary: {colors['color_on_primary_light']};" in light
+
+
+@pytest.mark.parametrize("vcs", ["git", "svn"])
+def test_the_rules_every_agent_gets(tmp_path, vcs):
+    answers = build.example_answers(vcs)
+    answers.update(analyst=True, mode="multi", people=["Alex", "Robin"], user_name="Alex", ownership="strict")
+    out = tmp_path / "out"
+    build.build(answers, out)
+    agents = {path.stem: path.read_text(encoding="utf-8") for path in (out / ".claude" / "agents").glob("*.md")}
+    assert set(agents) == {"executor", "executor-light", "reviewer", "analyst", "researcher"}
+    methodology = (out / "AI" / "Methodology.md").read_text(encoding="utf-8")
+    texts = dict(agents, methodology=methodology)
+    for path in (out / ".claude" / "skills").glob("*/SKILL.md"):
+        texts[path.parent.name] = path.read_text(encoding="utf-8")
+
+    # Every agent is led to the project's own rules: the light executor through the executor's file.
+    assert "## Rules for agents" in (out / "AI" / "Context.md").read_text(encoding="utf-8")
+    for name in ("executor", "reviewer", "analyst", "researcher"):
+        assert "`AI/Context.md`" in agents[name], name
+    assert "Read `.claude/agents/executor.md` first" in agents["executor-light"]
+    for name in ("analyst", "researcher"):
+        assert 'the section "Rules for agents" of `AI/Context.md`' in agents[name], name
+
+    # A process is stopped by its recorded pid only, and never the program that holds a port.
+    for name, text in texts.items():
+        flat = " ".join(text.split())
+        assert "id or port" not in flat and "lsof -i :" not in flat and "findstr :" not in flat.replace(
+            "findstr LISTENING | findstr :", ""), name
+    for name in ("executor", "reviewer", "methodology", "supervisor", "coordinator"):
+        assert "port or name lookup" in " ".join(texts[name].split()), name
+
+    # Each agent works in a scratch folder of its own.
+    for name in ("executor", "reviewer", "analyst", "researcher", "methodology"):
+        assert 'mktemp -d "<scratch directory>/' in texts[name], name
+
+    # git only: the pull request text is a file per task, and the branch is released after the last push.
+    git_rules = {"executor": ("AI/Temp/reports/<task id>-pr.md", "gh pr create --body-file", "git switch --detach"),
+                 "executor-light": ("git switch --detach",),
+                 "reviewer": ("git worktree add --detach <tmp> origin/<branch>",),
+                 "task-delegate": ("AI/Temp/reports/<id>-pr.md", "gh pr create --body-file", "git switch --detach",
+                                   """gh pr view <n> --json body -q '.body | contains("<id>")'"""),
+                 "task-land": ("merge-base --is-ancestor HEAD",),
+                 "methodology": ("AI/Temp/reports/<task id>-pr.md", "git switch --detach")}
+    for name, phrases in git_rules.items():
+        for phrase in phrases:
+            assert (phrase in texts[name]) == (vcs == "git"), (name, phrase)
+    if vcs == "svn":
+        assert not any("--detach" in text or "gh pr" in text for text in texts.values())
+
+
 @pytest.mark.parametrize("vcs", ["git", "svn"])
 def test_smoke_build(tmp_path, vcs):
     answers = build.example_answers(vcs)

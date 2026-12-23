@@ -73,10 +73,11 @@ Task <id>: <title>. Task file: <path> (read it; don't edit task files, don't run
 Plan: <path or "none - small fix">. Branch: create <branch> from origin/{{main}} in your worktree.
 Decisions already made with the user (binding):
 - <copied from Decisions>
-Done means: <acceptance, short>. Merge origin/{{main}} and run the full suite before handing back; push and open
-the PR with gh pr create. Final message short (your agent definition, "Short final message"): PR URL, impact,
-tests, proposals, tokens, and the full path of your report file (AI/Temp/reports/ in your worktree) with the
-details.
+Done means: <acceptance, short>. Merge origin/{{main}} and run the full suite before handing back; push, write the
+PR text to AI/Temp/reports/<id>-pr.md in your worktree (it names <id>), open the PR with gh pr create --body-file
+on it, then git switch --detach. Final message short (your agent definition, "Short final message"): PR URL,
+impact, tests, proposals, tokens, and the full path of your report file (AI/Temp/reports/ in your worktree) with
+the details.
 Out of scope: <...>. Context you may use but must never write into tracked files: <... or "none">.
 Save tokens: reuse what you computed, no repeated full runs, no idle polling; stop and report on a design question.
 ```
@@ -99,13 +100,13 @@ Save tokens: reuse what you computed, no repeated full rebuilds, no idle polling
 ```
 Task <id>: <title>, stage <n> of <m>: <the stage, one line>. Task file: <path> (read it; don't edit task files,
 don't run tb write commands). Plan: <path>; read its overview and this stage's section, not the other stages.
-Branch: <branch> ({{#if git}}create it from origin/{{main}} | exists: check it out in your worktree{{else}}exists: `{{python}} .claude/svn/sv.py switch <branch>` in your working copy{{/if}}).
+Branch: <branch> ({{#if git}}create it from origin/{{main}} | exists: git fetch, then git switch <branch> in your worktree{{else}}exists: `{{python}} .claude/svn/sv.py switch <branch>` in your working copy{{/if}}).
 Progress so far: <{{#if git}}full path of {{/if}}the progress file of the stage before, or "none - first stage">. Read it first{{#if git}}, copy it into
 your worktree's AI/Temp/reports/{{/if}} and continue it; then read only the code this stage touches.
 Decisions already made with the user (binding):
 - <copied from Decisions>
 Done means: <this stage's part of the acceptance>, its tests passing, committed{{#if git}} and pushed (no PR){{/if}}, progress file
-updated (done, what the next stage must know, left). <Last stage: {{#if git}}merge origin/{{main}}, full suite, open the PR{{else}}`sv sync`, full suite{{/if}},
+updated (done, what the next stage must know, left){{#if git}}, then git switch --detach{{/if}}. <Last stage: {{#if git}}merge origin/{{main}}, full suite, open the PR{{else}}`sv sync`, full suite{{/if}},
 as in your agent definition.> Final message short: head {{#if git}}commit{{else}}revision{{/if}}, the stage's result and tests in one line each,
 tokens, the progress file{{#if git}} (full path){{/if}}.
 Out of scope: the other stages; <...>. Context you may use but must never write into {{tracked}} files: <... or "none">.
@@ -124,7 +125,7 @@ Then stop and report.
 **Executor-light - fix round**
 {{#if git}}
 ```
-Task <id>, branch <branch>, PR #<n> (check the branch out in your worktree). Fix exactly these {{#if review}}review findings{{else}}points{{/if}}
+Task <id>, branch <branch>, PR #<n> (in your worktree: git fetch, then git switch <branch>). Fix exactly these {{#if review}}review findings{{else}}points{{/if}}
 on that branch:
 1. <finding: file:line, what is wrong, the decided fix>
 ...
@@ -133,8 +134,8 @@ The reviewer's full report (evidence, repro scripts): <main checkout>/AI/Temp/re
 {{else}}
 The first executor's report: <the full path it gave>.
 {{/if}}
-Merge origin/{{main}}, run the full suite, push to the same branch (no new PR). Short final message: new head
-commit, per finding the change and covering test in one line, tokens; before/after evidence in your report file
+Merge origin/{{main}}, run the full suite, push to the same branch (no new PR), then git switch --detach. Short
+final message: new head commit, per finding the change and covering test in one line, tokens; before/after evidence in your report file
 (AI/Temp/reports/ in your worktree, full path in the message). Stop and report if a fix needs a design choice.
 ```
 {{else}}
@@ -193,8 +194,14 @@ Short final message (answer, relevance, report file); the sourced details in AI/
 Read the agent's short final message and its token count from the completion notification. Open its report file
 (`AI/Temp/reports/`) only for a detail you need now (a finding to pass on, a number to log); never paste it into a
 brief: name the file instead, so the next agent reads it. Note the agent's {{worktree}} {{#if git}}path{{else}}name (its path under
-`<checkout>.worktrees/`){{/if}} in the log, so it can be removed later.
+`<checkout>.worktrees/`){{/if}} in the log, so it can be removed later.{{#if git}} An executor leaves its worktree detached
+(`git switch --detach`), so the branch is free for the next agent.{{/if}}
 
+{{#if git}}
+- **A pull request, first:** it must be this task's. `gh pr view <n> --json body -q '.body | contains("<id>")'`
+  prints `true` (a check that does not read the text). If not, the executor's text is in its worktree:
+  `gh pr edit <n> --body-file <worktree>/AI/Temp/reports/<id>-pr.md`.
+{{/if}}
 {{#if review}}
 {{#if git}}
 - **Executor, PR opened:** `tb move <id> codereview --pr <n>`; `tb log <id> "executor: <one-line summary>;

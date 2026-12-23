@@ -1089,17 +1089,17 @@ def port_problem(host: str, port: int) -> str | None:
             s.bind((host, port))
         except OSError as exc:
             return (f"{host}:{port} is not free ({exc}). Another task board (e.g. a coordinator's or the "
-                    f"supervisor's on this machine) or another program is probably listening there. Stop it "
-                    f"({pid_hint(port)}), or use another port: tb serve --port N (tb watch --port N), or set "
-                    f"\"port\" in board.json.")
+                    f"supervisor's on this machine) or another program is probably listening there. Use another "
+                    f"port: tb serve --port N (tb watch --port N), or set \"port\" in board.json. An agent never "
+                    f"stops what holds the port; the user does ({pid_hint(port)}).")
     return None
 
 
 def pid_hint(port: int) -> str:
-    """How to find the process listening on port (to stop it by its pid, never by image name)."""
+    """How to see which program listens on port (listeners only), to tell the user: an agent never stops it."""
     if os.name == "nt":
-        return f"its pid: netstat -ano | findstr :{port}"
-    return f"its pid: lsof -i :{port}"
+        return f"to see which program it is: netstat -ano | findstr LISTENING | findstr :{port}"
+    return f"to see which program it is: lsof -iTCP:{port} -sTCP:LISTEN"
 
 
 QUIET_PATHS = ("/api/fingerprint", "/api/update", "/static/", "/brand/")
@@ -1176,9 +1176,9 @@ def cmd_serve(config: dict, args) -> int:
     try:
         run_board(app, listen, config["port"], activity, idle_seconds)
     except OSError as exc:
-        print(f"Cannot start the server on {listen}:{config['port']}: {exc}. Stop the other program "
-              f"({pid_hint(config['port'])}) or use another port: tb serve --port N, or set \"port\" in "
-              f"board.json.", file=sys.stderr)
+        print(f"Cannot start the server on {listen}:{config['port']}: {exc}. Use another port: tb serve --port N, "
+              f"or set \"port\" in board.json. An agent never stops what holds the port; the user does "
+              f"({pid_hint(config['port'])}).", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
         return 130

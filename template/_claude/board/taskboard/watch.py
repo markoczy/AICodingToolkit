@@ -163,7 +163,8 @@ def foreign_message(config: dict) -> str:
     from .cli import pid_hint
     port = config["port"]
     return (f"port {port} is held by another task board (another checkout or project, or an older board "
-            f"version) or another program: stop it ({pid_hint(port)}) or use --port N")
+            f"version) or another program: use --port N. An agent never stops what holds the port; the user does "
+            f"({pid_hint(port)})")
 
 
 def board_command(config: dict, no_update: bool, commits: bool = False) -> list[str]:

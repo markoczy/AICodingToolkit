@@ -8,7 +8,8 @@ completely at the start of every run, so every paragraph costs tokens on every t
 > **TODO (project setup):** the sections below are the skeleton the harness expects. Fill them in for this
 > project (the `/init` command of Claude Code gives a first draft of the structure and conventions; shorten it
 > to what an agent must not break) and delete this note. The headings are referenced by the agents and skills:
-> keep "Coding guidelines", "Testing", "Documentation", "Build, run and deploy" and "Confidentiality".
+> keep "Coding guidelines", "Testing", "Documentation", "Build, run and deploy", "Rules for agents" and
+> "Confidentiality".
 
 ## What {{project}} is
 
@@ -84,6 +85,15 @@ Each idea in a few lines, with the rule an agent must not break and a link to th
 {{#if deploy_none}}
 - Nothing is deployed from this repository; a landed task is verified on {{main_ref}}.
 {{/if}}
+
+## Rules for agents
+
+The project's own rules for its agents: first the rules for every agent, then the rules per role (executor{{#if review}},
+reviewer{{/if}}{{#if analyst}}, analyst{{/if}}, researcher). Put them here, never into `.claude/agents/`: those files are generated, and an edit
+there has to be merged by hand at every harness update. Every agent reads this section before it starts.
+
+- TODO: what an agent of this project must know that the sections above do not say (how to run the project's
+  own code in a {{worktree}}, which data is read-only, what a report cites). Write "none" when there is nothing.
 
 ## Confidentiality
 
